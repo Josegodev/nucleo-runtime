@@ -8,21 +8,25 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 from pathlib import Path
 
 try:
+    from .build_index import tokenize as index_tokens
     from .config import DEFAULT_TOP_K, INDEX_FILE
 except ImportError:  # pragma: no cover - keeps direct script execution working.
+    from build_index import tokenize as index_tokens
     from config import DEFAULT_TOP_K, INDEX_FILE
 
 
-TOKEN_RE = re.compile(r"[a-zA-Z0-9_áéíóúÁÉÍÓÚñÑüÜ]+")
+# Common question words should not select a document by themselves.
+QUESTION_WORDS = frozenset(
+    "a al cómo cuál cuáles de del el en es hace la las los para por puede qué se tener tiene un una "
+    "a an are can do does for how in is of the to what which".split()
+)
 
 
 def tokenize(text: str) -> set[str]:
-    """Normalize query into lexical tokens."""
-    return {token.lower() for token in TOKEN_RE.findall(text)}
+    return set(index_tokens(text)) - QUESTION_WORDS
 
 
 def load_index(path: Path = INDEX_FILE) -> dict[str, object]:
@@ -56,7 +60,7 @@ def search(question: str, top_k: int = DEFAULT_TOP_K) -> dict[str, object]:
             continue
 
         score = score_chunk(query_tokens, chunk)
-        if score <= 0:
+        if score < 0.5:
             continue
 
         doc_id = chunk["chunk_id"]
@@ -76,6 +80,7 @@ def search(question: str, top_k: int = DEFAULT_TOP_K) -> dict[str, object]:
     scored.sort(
         key=lambda item: (
             -float(item["score"]),
+            -len(query_tokens & tokenize(str(item.get("heading", "")))),
             str(item.get("file", "")),
             int(item.get("start_line", 0)),
             str(item.get("doc_id", "")),

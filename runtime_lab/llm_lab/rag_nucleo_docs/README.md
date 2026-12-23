@@ -2,6 +2,12 @@
 
 Módulo de retrieval determinista para documentación Markdown de NUCLEO en `llm_lab`.
 
+## Retrieval behavior
+
+Search uses the same tokenization as indexing and removes common English and Spanish question words. A result must cover at least half the distinct remaining query terms. At equal coverage, heading matches rank first, followed by stable source and line order. This lexical heuristic can miss relevant passages in longer questions. It does not measure entailment.
+
+Rebuild and check the local index from the repository root with `python -m runtime_lab.llm_lab.rag_nucleo_docs.smoke_test`. The assertions check retrieved text and sources on a small fixed corpus of questions. New documentation can change rankings.
+
 ## Propósito
 
 Indexa documentación viva de NUCLEO y recupera evidencia determinista para preguntas de arquitectura y HARDENING. Ayuda a inspeccionar coherencia interna de documentación.

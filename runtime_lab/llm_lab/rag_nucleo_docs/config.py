@@ -30,6 +30,9 @@ INCLUDED_SUFFIXES = {".md"}
 EXCLUDED_DIR_PARTS = {
     ".git",
     ".venv",
+    "venv",
+    "external",
+    ".codex",
     "__pycache__",
     "node_modules",
     "outputs",
