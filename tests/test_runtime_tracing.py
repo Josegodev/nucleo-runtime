@@ -40,10 +40,15 @@ class StaticPolicyEngine:
 
     def evaluate(self, tool_name: str, payload: dict, dry_run: bool, context: ExecutionContext) -> PolicyDecision:
         self.calls += 1
+        validated_fields = (
+            list(PolicyValidatedField)
+            if self._decision == PolicyDecisionValue.ALLOW
+            else [PolicyValidatedField.TOOL_NAME]
+        )
         return PolicyDecision(
             decision=self._decision,
             reason=self._reason,
-            validated_fields=[PolicyValidatedField.TOOL_NAME],
+            validated_fields=validated_fields,
         )
 
 
@@ -234,10 +239,9 @@ class RuntimeTracingTests(unittest.TestCase):
         self.assertEqual(fields, {"status", "result", "errors", "trace_id", "version"})
 
     def test_health_alias_route_is_registered(self) -> None:
-        paths = {route.path for route in app.routes}
-
-        self.assertIn("/", paths)
-        self.assertIn("/health", paths)
+        paths = app.openapi()["paths"]
+        self.assertIn("get", paths["/"])
+        self.assertIn("get", paths["/health"])
 
     def test_runtime_audit_ui_cors_is_local_only(self) -> None:
         cors_middlewares = [
@@ -313,12 +317,20 @@ class RuntimeTracingTests(unittest.TestCase):
                 validated_fields=["tool_name"],
             )
 
+    def test_policy_decision_rejects_incomplete_allow_validated_fields(self) -> None:
+        with self.assertRaisesRegex(ValueError, "allow decision missing required"):
+            PolicyDecision(
+                decision=PolicyDecisionValue.ALLOW,
+                reason="allow must prove the full policy contract",
+                validated_fields=[PolicyValidatedField.TOOL_NAME],
+            )
+
     def test_policy_decision_rejects_extra_field(self) -> None:
         with self.assertRaises(ValueError):
             PolicyDecision(
                 decision=PolicyDecisionValue.ALLOW,
                 reason="extra field must not be accepted",
-                validated_fields=[PolicyValidatedField.TOOL_NAME],
+                validated_fields=list(PolicyValidatedField),
                 unexpected=True,
             )
 
@@ -406,12 +418,7 @@ class RuntimeTracingTests(unittest.TestCase):
         self.assertEqual(tool.calls, 0)
 
     def test_agent_run_endpoint_contract_for_valid_dry_run(self) -> None:
-        route = next(
-            route
-            for route in app.routes
-            if getattr(route, "path", None) == "/agent/run"
-            and "POST" in getattr(route, "methods", set())
-        )
+        operation = app.openapi()["paths"]["/agent/run"]["post"]
 
         response = run_agent(
             AgentRequest(user_input="system info", dry_run=True),
@@ -424,7 +431,7 @@ class RuntimeTracingTests(unittest.TestCase):
             ),
         )
 
-        self.assertEqual(route.status_code, None)
+        self.assertIn("200", operation["responses"])
         self.assertEqual(response.status, ExecutionStatus.SUCCESS)
         self.assertEqual(response.result["executed"], False)
         self.assertEqual(response.result["tool"], "system_info")

@@ -16,6 +16,7 @@ class ExecutionErrorCode(str, Enum):
     PLANNER_INVALID_RESULT = "planner_invalid_result"
     NO_PLAN = "no_plan"
     POLICY_INVALID_RESULT = "policy_invalid_result"
+    APPROVAL_STORE_ERROR = "approval_store_error"
     POLICY_DENIED = "policy_denied"
     TOOL_NOT_FOUND = "tool_not_found"
     TOOL_INPUT_INVALID = "tool_input_invalid"

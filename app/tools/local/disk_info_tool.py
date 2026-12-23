@@ -6,6 +6,7 @@ from app.schemas.context import ExecutionContext
 from app.schemas.artifacts import (
     DiskInfoOutput,
     DiskInfoPayload,
+    DiskInfoStatus,
     ToolContractArtifact,
     ToolPostcondition,
     ToolPrecondition,
@@ -68,7 +69,7 @@ class DiskInfoTool(BaseTool):
             free_percent = round((usage.free / usage.total) * 100, 2) if usage.total else 0.0
 
             return {
-                "status": "ok",
+                "status": DiskInfoStatus.OK,
                 "message": f"Disk usage retrieved successfully for path: {target_path}",
                 "data": {
                     "path": target_path,
@@ -96,7 +97,7 @@ class DiskInfoTool(BaseTool):
 
     def _error_response(self, message: str, path: str, system_name: str) -> dict:
         return {
-            "status": "error",
+            "status": DiskInfoStatus.ERROR,
             "message": message,
             "data": {
                 "path": path,

@@ -33,8 +33,8 @@ from app.runtime.orchestrator import AgentRuntime
 
 
 class AgentService:
-    def __init__(self) -> None:
-        self.runtime = AgentRuntime()
+    def __init__(self, runtime: AgentRuntime | None = None) -> None:
+        self.runtime = runtime or AgentRuntime()
 
     def run(self, request: AgentRequest, context: ExecutionContext) -> AgentResponse:
         return self.runtime.run(request, context)

@@ -26,7 +26,7 @@ class BaseTool:
     contract: ToolContractArtifact
 
     def validate_input(self, payload: dict | None = None) -> StructuredData:
-        return validate_tool_payload(self.name, payload or {})
+        return validate_tool_payload(self.name, payload)
 
     def validate_output(self, output: dict) -> StructuredData:
         return validate_tool_output(self.name, output)

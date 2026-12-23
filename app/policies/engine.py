@@ -61,6 +61,28 @@ class PolicyEngine:
     def __init__(self, tool_registry: ToolRegistry = default_registry) -> None:
         self._tool_registry = tool_registry
 
+    def evaluate_source(
+        self, *, context: ExecutionContext, depth: int, edit: bool,
+        editing_enabled: bool, editable: bool,
+    ) -> PolicyDecision:
+        """Revalidate the inventory permission, then authorize the source operation separately."""
+        inventory = self.evaluate("project_inventory", {"max_depth": depth}, False, context)
+        inventory = PolicyDecision.model_validate(inventory.model_dump(mode="python", warnings="error"))
+        if inventory.decision != PolicyDecisionValue.ALLOW:
+            return inventory
+        reason = None
+        if not {"reader", "admin"}.intersection(context.roles):
+            reason = "El perfil no tiene permiso de lectura de código."
+        elif edit and (not editing_enabled or "admin" not in context.roles):
+            reason = "La edición requiere el perfil admin y el inicio con --nucleo --editar."
+        elif edit and not editable:
+            reason = "Este archivo está protegido contra cambios. Puedes solicitar un análisis."
+        return PolicyDecision(
+            decision=PolicyDecisionValue.DENY if reason else PolicyDecisionValue.ALLOW,
+            reason=reason or ("Edición supervisada permitida." if edit else "Lectura permitida."),
+            validated_fields=inventory.validated_fields,
+        )
+
     def evaluate(
         self,
         tool_name: str,

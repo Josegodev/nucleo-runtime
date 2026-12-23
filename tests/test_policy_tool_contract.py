@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 from app.policies.engine import PolicyEngine
 from app.policies.models import (
@@ -13,6 +15,7 @@ from app.schemas.execution import PlannedAction
 from app.schemas.requests import AgentRequest
 from app.schemas.responses import ExecutionErrorCode, ExecutionStatus
 from app.tools.base import BaseTool
+from app.tools.local.disk_info_tool import DiskInfoTool
 from app.tools.local.echo_tool import EchoTool
 from app.tools.registry import ToolRegistry
 
@@ -102,13 +105,17 @@ def echo_plan(payload: dict | None = None) -> PlannedAction:
 
 
 def policy_decision(decision: PolicyDecisionValue, reason: str) -> PolicyDecision:
+    validated_fields = [
+        PolicyValidatedField.AUTHENTICATED_CONTEXT,
+        PolicyValidatedField.TOOL_NAME,
+    ]
+    if decision == PolicyDecisionValue.ALLOW:
+        validated_fields = list(PolicyValidatedField)
+
     return PolicyDecision(
         decision=decision,
         reason=reason,
-        validated_fields=[
-            PolicyValidatedField.AUTHENTICATED_CONTEXT,
-            PolicyValidatedField.TOOL_NAME,
-        ],
+        validated_fields=validated_fields,
     )
 
 
@@ -175,6 +182,27 @@ class PolicyToolContractTests(unittest.TestCase):
         self.assertIn("is not registered", response.errors[0].message)
         self.assertEqual(registry.get_calls, 1)
 
+    def test_default_planner_uses_the_same_empty_registry_as_policy(self) -> None:
+        runtime = AgentRuntime(tool_registry=ToolRegistry(), runtime_tracer=tracer())
+        response = runtime.run(
+            AgentRequest(tool="echo", payload={"text": "hola"}, dry_run=True),
+            context(),
+        )
+        self.assertEqual(response.errors[0].code, ExecutionErrorCode.NO_PLAN)
+
+    def test_falsey_non_objects_are_not_empty_tool_arguments(self) -> None:
+        registry = ToolRegistry()
+        tool = DiskInfoTool()
+        registry.register(tool)
+        policy = PolicyEngine(tool_registry=registry)
+        self.assertEqual(tool.validate_input(None), {})
+        for value in (False, 0, [], ""):
+            with self.subTest(value=value):
+                decision = policy.evaluate(tool.name, value, True, context())
+                self.assertEqual(decision.decision, PolicyDecisionValue.DENY)
+                with self.assertRaises(ValueError):
+                    tool.validate_input(value)
+
     def test_policy_denies_invalid_echo_payloads(self) -> None:
         cases = [
             {},
@@ -236,6 +264,26 @@ class PolicyToolContractTests(unittest.TestCase):
         self.assertEqual(response.result["echo"], {"text": "hola"})
         self.assertEqual(tool.calls, 1)
 
+    def test_disk_info_returns_valid_output_and_traces_domain_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            for path, exists in ((directory, True), (str(Path(directory) / "missing"), False)):
+                with self.subTest(exists=exists):
+                    runtime_tracer = tracer()
+                    runtime = AgentRuntime(runtime_tracer=runtime_tracer)
+                    response = runtime.run(
+                        AgentRequest(tool="disk_info", payload={"path": path}, dry_run=False),
+                        context(),
+                    )
+                    trace = runtime_tracer.get_trace(response.trace_id)
+                    self.assertEqual(trace.steps[-1].phase, "tool")
+                    self.assertEqual(trace.steps[-1].status, "success" if exists else "error")
+                    self.assertEqual(response.status, ExecutionStatus.SUCCESS if exists else ExecutionStatus.ERROR)
+                    self.assertEqual(response.result["status"], "ok" if exists else "error")
+                    self.assertEqual(response.result["data"]["path"], path)
+                    if not exists:
+                        self.assertEqual(response.errors[0].code, ExecutionErrorCode.TOOL_REPORTED_ERROR)
+                        self.assertEqual(trace.steps[-1].error, response.errors[0].message)
+
     def test_invalid_policy_result_stops_before_registry_and_tool(self) -> None:
         tool = SpyEchoTool()
         registry = CountingRegistry(tool)
@@ -247,6 +295,25 @@ class PolicyToolContractTests(unittest.TestCase):
         )
 
         response = runtime.run(request=AgentRequest(dry_run=False), context=context())
+
+        self.assertEqual(response.status, ExecutionStatus.ERROR)
+        self.assertEqual(response.errors[0].code, ExecutionErrorCode.POLICY_INVALID_RESULT)
+        self.assertEqual(registry.get_calls, 0)
+        self.assertEqual(tool.calls, 0)
+
+    def test_incomplete_allow_stops_before_registry_and_tool(self) -> None:
+        tool = SpyEchoTool()
+        registry = CountingRegistry(tool)
+        decision = policy_decision(PolicyDecisionValue.ALLOW, "initially valid")
+        decision.validated_fields.remove(PolicyValidatedField.ROLE)
+        runtime = AgentRuntime(
+            runtime_planner=StaticPlanner(echo_plan()),
+            runtime_policy_engine=StaticPolicyEngine(decision),
+            tool_registry=registry,
+            runtime_tracer=tracer(),
+        )
+
+        response = runtime.run(AgentRequest(dry_run=False), context())
 
         self.assertEqual(response.status, ExecutionStatus.ERROR)
         self.assertEqual(response.errors[0].code, ExecutionErrorCode.POLICY_INVALID_RESULT)

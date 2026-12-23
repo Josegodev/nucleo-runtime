@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Literal, Union, cast
+from typing import Literal, Union, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing_extensions import TypeAliasType
@@ -19,8 +19,8 @@ JsonValue = TypeAliasType(
 )
 StructuredData = dict[str, JsonValue]
 
-ToolName = Literal["echo", "disk_info", "system_info"]
-KNOWN_TOOL_NAMES: tuple[ToolName, ...] = ("echo", "disk_info", "system_info")
+ToolName = Literal["echo", "disk_info", "system_info", "project_inventory"]
+KNOWN_TOOL_NAMES: tuple[ToolName, ...] = get_args(ToolName)
 
 
 class StrictArtifactModel(BaseModel):
@@ -43,11 +43,21 @@ class ToolSideEffect(str, Enum):
     NONE = "none"
     READ_DISK_USAGE = "read_disk_usage"
     READ_SYSTEM_METADATA = "read_system_metadata"
+    READ_PROJECT_INVENTORY = "read_project_inventory"
 
 
 class DiskInfoStatus(str, Enum):
     OK = "ok"
     ERROR = "error"
+
+
+class ProjectInventoryStatus(str, Enum):
+    OK = "ok"
+    ERROR = "error"
+
+
+class ProjectInventoryErrorCode(str, Enum):
+    PROJECT_ROOT_NOT_FOUND = "PROJECT_ROOT_NOT_FOUND"
 
 
 class EchoPayload(StrictArtifactModel):
@@ -79,6 +89,10 @@ class DiskInfoPayload(StrictArtifactModel):
 
 class SystemInfoPayload(StrictArtifactModel):
     pass
+
+
+class ProjectInventoryPayload(StrictArtifactModel):
+    max_depth: int = Field(default=3, ge=1, le=5)
 
 
 class EchoOutput(StrictArtifactModel):
@@ -116,15 +130,33 @@ class SystemInfoOutput(StrictArtifactModel):
     processor: str
 
 
+class ProjectInventoryEntry(StrictArtifactModel):
+    path: str = Field(min_length=1)
+    depth: int = Field(ge=1)
+    size_bytes: int = Field(ge=0)
+
+
+class ProjectInventoryOutput(StrictArtifactModel):
+    status: ProjectInventoryStatus
+    message: str = Field(min_length=1)
+    project_root: str = Field(min_length=1)
+    max_depth: int = Field(ge=1, le=5)
+    files: list[ProjectInventoryEntry]
+    truncated: bool
+    error_code: ProjectInventoryErrorCode | None = None
+
+
 PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "echo": EchoPayload,
     "disk_info": DiskInfoPayload,
     "system_info": SystemInfoPayload,
+    "project_inventory": ProjectInventoryPayload,
 }
 OUTPUT_MODELS: dict[str, type[BaseModel]] = {
     "echo": EchoOutput,
     "disk_info": DiskInfoOutput,
     "system_info": SystemInfoOutput,
+    "project_inventory": ProjectInventoryOutput,
 }
 TOOL_PRECONDITIONS: dict[str, list[ToolPrecondition]] = {
     "echo": [
@@ -140,6 +172,12 @@ TOOL_PRECONDITIONS: dict[str, list[ToolPrecondition]] = {
         ToolPrecondition.POLICY_ALLOW_REQUIRED,
     ],
     "system_info": [
+        ToolPrecondition.AUTHENTICATED_CONTEXT,
+        ToolPrecondition.TOOL_REGISTERED,
+        ToolPrecondition.PAYLOAD_VALIDATED,
+        ToolPrecondition.POLICY_ALLOW_REQUIRED,
+    ],
+    "project_inventory": [
         ToolPrecondition.AUTHENTICATED_CONTEXT,
         ToolPrecondition.TOOL_REGISTERED,
         ToolPrecondition.PAYLOAD_VALIDATED,
@@ -173,7 +211,7 @@ def ensure_known_tool_name(tool_name: str) -> ToolName:
 def validate_tool_payload(tool_name: str, payload: dict | None) -> StructuredData:
     tool_name = ensure_known_tool_name(tool_name)
     payload_model = PAYLOAD_MODELS[tool_name]
-    validated_payload = payload_model.model_validate(payload or {})
+    validated_payload = payload_model.model_validate({} if payload is None else payload)
     return validated_payload.model_dump(mode="json", exclude_none=True)
 
 

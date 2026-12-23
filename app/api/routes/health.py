@@ -6,4 +6,4 @@ router = APIRouter()
 @router.get("/")
 @router.get("/health")
 def health():
-    return {"status": "nucleo ok"}
+    return {"status": "ok", "service": "nucleo"}

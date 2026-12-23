@@ -202,12 +202,21 @@ def build_llm_input(request: AgentRequest) -> LLMPlannerInput:
     )
 
 
+def _invalid_constant(value: str):
+    raise ValueError(f"Non-JSON constant: {value}")
+
+
+def parse_proposal_json(raw_output: str) -> object:
+    """Use the same JSON syntax rules for live proposals and offline scores."""
+    return json.loads(_strip_json_fence(raw_output), parse_constant=_invalid_constant)
+
+
 def validate_llm_proposal(
     raw_output: str,
     tool_catalog: list[ToolContract],
 ) -> AgentActionProposal:
     try:
-        decoded_output = json.loads(_strip_json_fence(raw_output))
+        decoded_output = parse_proposal_json(raw_output)
     except (TypeError, ValueError) as exc:
         raise ValueError("Invalid JSON from LLM output") from exc
 
@@ -253,7 +262,9 @@ def _validate_llm_shape(decoded_output: object) -> AgentActionProposal:
         )
 
     intent = _required_string(decoded_output, "intent")
-    suggested_action_value = decoded_output.get("suggested_action")
+    if "suggested_action" not in decoded_output:
+        raise ValueError("LLM output must explicitly specify suggested_action or null")
+    suggested_action_value = decoded_output["suggested_action"]
     if suggested_action_value is None:
         suggested_action = None
     else:

@@ -42,6 +42,7 @@ Limitaciones actuales:
 from app.tools.base import BaseTool
 from app.tools.local.disk_info_tool import DiskInfoTool
 from app.tools.local.echo_tool import EchoTool
+from app.tools.local.project_inventory_tool import ProjectInventoryTool
 from app.tools.local.system_info_tool import SystemInfoTool
 from app.schemas.artifacts import KNOWN_TOOL_NAMES, ToolContractArtifact
 
@@ -85,3 +86,4 @@ registry = ToolRegistry()
 registry.register(EchoTool())
 registry.register(SystemInfoTool())
 registry.register(DiskInfoTool())
+registry.register(ProjectInventoryTool())

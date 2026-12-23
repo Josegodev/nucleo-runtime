@@ -56,11 +56,9 @@ from app.runtime.tracing import ExecutionStep, ExecutionTrace, InMemoryTracer, T
 from app.tools.registry import registry
 from app.policies.engine import PolicyEngine
 from app.policies.models import PolicyDecision, PolicyDecisionValue
-from app.services.approval.approval_store import ApprovalStore
+from app.services.approval.approval_store import ApprovalProposalRecord, ApprovalStore
 
-planner = Planner()
 augmentation_service = AugmentationService()
-policy_engine = PolicyEngine(tool_registry=registry)
 tracer = InMemoryTracer()
 approval_store = ApprovalStore()
 
@@ -77,7 +75,7 @@ class AgentRuntime:
     ) -> None:
         using_default_planner = runtime_planner is None
         self._registry = tool_registry
-        self._planner = runtime_planner or planner
+        self._planner = Planner(tool_registry=self._registry) if using_default_planner else runtime_planner
         self._policy_engine = runtime_policy_engine or PolicyEngine(
             tool_registry=self._registry
         )
@@ -154,7 +152,7 @@ class AgentRuntime:
                 dry_run=request.dry_run,
                 context=context,
             )
-            self._validate_policy_result(policy_decision)
+            policy_decision = self._validate_policy_result(policy_decision)
         except Exception as exc:
             self._safe_record_step(
                 trace=trace,
@@ -263,12 +261,26 @@ class AgentRuntime:
             result.update(plan.metadata)
             result["metadata"] = plan.metadata
             if self._should_persist_approval_proposal(request):
-                self._approval_store.save_proposal(
-                    trace_id=trace_id,
-                    user_input=request.user_input,
-                    planned_action=plan,
-                    policy_decision_initial=policy_decision,
-                )
+                try:
+                    self._approval_store.save_proposal(
+                        trace_id=trace_id,
+                        owner_id=context.user_id,
+                        user_input=request.user_input,
+                        planned_action=plan,
+                        policy_decision_initial=policy_decision,
+                    )
+                except (OSError, ValueError):
+                    message = "Cannot store proposal. Check the trace ID and approval store."
+                    self._safe_record_step(
+                        trace=trace, phase="tool", input={"tool": tool_name},
+                        output={}, status="error", error=message,
+                    )
+                    return self._error_response(
+                        status=ExecutionStatus.ERROR,
+                        code=ExecutionErrorCode.APPROVAL_STORE_ERROR,
+                        message=message,
+                        trace_id=trace_id,
+                    )
                 result["execution_state"] = ExecutionState.PROPOSED.value
             self._safe_record_step(
                 trace=trace,
@@ -319,19 +331,25 @@ class AgentRuntime:
                 trace_id=trace_id,
             )
 
+        tool_error = (
+            str(result.get("message", "tool reported error"))
+            if result.get("status") == "error"
+            else None
+        )
         self._safe_record_step(
             trace=trace,
             phase="tool",
             input={"tool": tool_name, "payload": tool_payload, "dry_run": False},
             output=result,
-            status="success",
+            status="error" if tool_error is not None else "success",
+            error=tool_error,
         )
 
-        if result.get("status") == "error":
+        if tool_error is not None:
             return self._error_response(
                 status=ExecutionStatus.ERROR,
                 code=ExecutionErrorCode.TOOL_REPORTED_ERROR,
-                message=str(result.get("message", "tool reported error")),
+                message=tool_error,
                 trace_id=trace_id,
                 result=result,
             )
@@ -348,8 +366,19 @@ class AgentRuntime:
         approved: bool,
         context: ExecutionContext,
     ) -> ApprovalResponse:
-        record = self._approval_store.get(trace_id)
-        if record is None:
+        try:
+            record = self._approval_store.get(trace_id)
+        except (ValueError, OSError):
+            return ApprovalResponse(
+                status="error", trace_id=trace_id, execution_state=ExecutionState.ERROR,
+                executed=False, reason="cannot read or validate approval record",
+            )
+        if (
+            record is None
+            or not context.authenticated
+            or record.owner_id != context.user_id
+            or type(approved) is not bool
+        ):
             return ApprovalResponse(
                 status="error",
                 trace_id=trace_id,
@@ -358,54 +387,31 @@ class AgentRuntime:
                 reason="approval proposal not found",
             )
 
-        if not approved:
-            if record.execution_state == ExecutionState.EXECUTED:
-                return self._approval_response_from_record(record, status="success")
-            if record.execution_state == ExecutionState.REJECTED:
-                return self._approval_response_from_record(record, status="success")
-
-            updated, rejected = self._approval_store.transition_if_state(
-                trace_id=trace_id,
-                expected_state=ExecutionState.PROPOSED,
-                new_state=ExecutionState.REJECTED,
-                approval_decision=False,
-                tool=record.proposed_tool,
-                executed=False,
-                reason="proposal rejected by approver",
-            )
-            if not rejected:
-                return self._approval_response_from_record(
-                    updated or record,
-                    status=(
-                        "denied"
-                        if (updated or record).execution_state
-                        in {ExecutionState.REJECTED, ExecutionState.DENIED}
-                        else "error"
-                    ),
-                    reason=(updated or record).reason
-                    or "approval proposal is not rejectable",
-                )
-            return self._approval_response_from_record(updated, status="success")
-
-        if record.execution_state == ExecutionState.EXECUTED:
+        if record.execution_state == ExecutionState.EXECUTED or (
+            not approved and record.execution_state == ExecutionState.REJECTED
+        ):
             return self._approval_response_from_record(record, status="success")
 
-        approved_record, claimed = self._approval_store.transition_if_state(
-            trace_id=trace_id,
-            expected_state=ExecutionState.PROPOSED,
-            new_state=ExecutionState.APPROVED,
-            approval_decision=True,
-            tool=record.proposed_tool,
-            executed=False,
-            reason="proposal approved by approver",
-        )
+        try:
+            approved_record, claimed = self._approval_store.transition_if_state(
+                trace_id=trace_id,
+                expected_state=ExecutionState.PROPOSED,
+                expected_record=record,
+                new_state=ExecutionState.APPROVED if approved else ExecutionState.REJECTED,
+                approval_decision=approved,
+                tool=record.proposed_tool,
+                executed=False,
+                reason="proposal approved by approver" if approved else "proposal rejected by approver",
+            )
+        except (OSError, ValueError):
+            approved_record, claimed = None, False
         if approved_record is None:
             return ApprovalResponse(
                 status="error",
                 trace_id=trace_id,
                 execution_state=ExecutionState.ERROR,
                 executed=False,
-                reason="approval proposal not found",
+                reason="cannot confirm or persist approval decision",
             )
         if not claimed:
             return self._approval_response_from_record(
@@ -418,20 +424,19 @@ class AgentRuntime:
                 ),
                 reason=approved_record.reason or "approval proposal is not executable",
             )
+        if not approved:
+            return self._approval_response_from_record(approved_record, status="success")
 
         try:
             plan = PlannedAction.model_validate(approved_record.planned_action)
             self._validate_planner_result(plan)
         except Exception as exc:
-            updated = self._approval_store.transition(
-                trace_id=trace_id,
+            return self._finish_approval(
+                record=approved_record,
                 new_state=ExecutionState.ERROR,
-                approval_decision=True,
-                tool=approved_record.proposed_tool,
                 executed=False,
                 reason=f"persisted proposal is invalid: {exc}",
             )
-            return self._approval_response_from_record(updated, status="error")
 
         tool_name = plan.tool_name
         tool_payload = plan.payload
@@ -443,97 +448,121 @@ class AgentRuntime:
                 dry_run=False,
                 context=context,
             )
-            self._validate_policy_result(policy_decision)
+            policy_decision = self._validate_policy_result(policy_decision)
         except Exception as exc:
-            updated = self._approval_store.transition(
-                trace_id=trace_id,
+            return self._finish_approval(
+                record=approved_record,
                 new_state=ExecutionState.ERROR,
-                approval_decision=True,
-                tool=tool_name,
                 executed=False,
                 reason=f"PolicyEngine failed during approval: {exc}",
             )
-            return self._approval_response_from_record(updated, status="error")
 
         policy_payload = policy_decision.model_dump(mode="json")
         if policy_decision.decision == PolicyDecisionValue.DENY:
-            updated = self._approval_store.transition(
-                trace_id=trace_id,
+            return self._finish_approval(
+                record=approved_record,
                 new_state=ExecutionState.DENIED,
-                approval_decision=True,
                 policy_decision_on_execution=policy_payload,
-                tool=tool_name,
                 executed=False,
                 reason=policy_decision.reason,
             )
-            return self._approval_response_from_record(updated, status="denied")
 
         tool = self._registry.get(tool_name)
         if not tool:
-            updated = self._approval_store.transition(
-                trace_id=trace_id,
+            return self._finish_approval(
+                record=approved_record,
                 new_state=ExecutionState.ERROR,
-                approval_decision=True,
                 policy_decision_on_execution=policy_payload,
-                tool=tool_name,
                 executed=False,
                 reason=f"approved proposal references unknown tool: {tool_name}",
             )
-            return self._approval_response_from_record(updated, status="error")
 
         try:
             validated_payload = tool.validate_input(tool_payload)
         except Exception as exc:
-            updated = self._approval_store.transition(
-                trace_id=trace_id,
+            return self._finish_approval(
+                record=approved_record,
                 new_state=ExecutionState.ERROR,
-                approval_decision=True,
                 policy_decision_on_execution=policy_payload,
-                tool=tool_name,
                 executed=False,
                 reason=f"Tool input does not match contract: {exc}",
             )
-            return self._approval_response_from_record(updated, status="error")
 
         try:
             raw_result = tool.run(validated_payload, context=context)
             result = tool.validate_output(raw_result)
         except Exception as exc:
-            updated = self._approval_store.transition(
-                trace_id=trace_id,
+            return self._finish_approval(
+                record=approved_record,
                 new_state=ExecutionState.ERROR,
-                approval_decision=True,
                 policy_decision_on_execution=policy_payload,
-                tool=tool_name,
                 executed=True,
                 reason=f"Tool execution failed during approval: {exc}",
             )
-            return self._approval_response_from_record(updated, status="error")
 
         if result.get("status") == "error":
-            updated = self._approval_store.transition(
-                trace_id=trace_id,
+            return self._finish_approval(
+                record=approved_record,
                 new_state=ExecutionState.ERROR,
-                approval_decision=True,
                 policy_decision_on_execution=policy_payload,
-                tool=tool_name,
                 executed=True,
                 result=result,
                 reason=str(result.get("message", "tool reported error")),
             )
-            return self._approval_response_from_record(updated, status="error")
 
-        updated = self._approval_store.transition(
-            trace_id=trace_id,
+        return self._finish_approval(
+            record=approved_record,
             new_state=ExecutionState.EXECUTED,
-            approval_decision=True,
             policy_decision_on_execution=policy_payload,
-            tool=tool_name,
             executed=True,
             result=result,
             reason=None,
         )
-        return self._approval_response_from_record(updated, status="success")
+
+    def _finish_approval(
+        self,
+        *,
+        record: ApprovalProposalRecord,
+        new_state: ExecutionState,
+        executed: bool,
+        reason: str | None,
+        policy_decision_on_execution: dict | None = None,
+        result: dict | None = None,
+    ) -> ApprovalResponse:
+        try:
+            updated, saved = self._approval_store.transition_if_state(
+                trace_id=record.trace_id,
+                expected_state=ExecutionState.APPROVED,
+                expected_record=record,
+                new_state=new_state,
+                approval_decision=True,
+                policy_decision_on_execution=policy_decision_on_execution,
+                tool=record.proposed_tool,
+                executed=executed,
+                result=result,
+                reason=reason,
+            )
+        except (OSError, ValueError):
+            updated, saved = None, False
+        if not saved or updated is None:
+            return ApprovalResponse(
+                status="error",
+                trace_id=record.trace_id,
+                execution_state=ExecutionState.ERROR,
+                tool=record.proposed_tool,
+                executed=executed,
+                reason=(
+                    "tool invocation attempted but outcome not saved; check before retrying"
+                    if executed else "cannot persist approval outcome"
+                ),
+            )
+
+        status = {
+            ExecutionState.EXECUTED: "success",
+            ExecutionState.DENIED: "denied",
+            ExecutionState.ERROR: "error",
+        }[new_state]
+        return self._approval_response_from_record(updated, status=status)
 
     def _validate_planner_result(self, plan: PlannedAction) -> None:
         if not isinstance(plan, PlannedAction):
@@ -571,9 +600,11 @@ class AgentRuntime:
 
         return create_plan(request, augmentation_result=augmentation_result)
 
-    def _validate_policy_result(self, decision: PolicyDecision) -> None:
+    def _validate_policy_result(self, decision: PolicyDecision) -> PolicyDecision:
         if not isinstance(decision, PolicyDecision):
             raise TypeError("PolicyEngine must return PolicyDecision")
+        # A previously validated instance can still have a mutated validated_fields list.
+        return PolicyDecision.model_validate(decision.model_dump(mode="python", warnings="error"))
 
     def _error_response(
         self,

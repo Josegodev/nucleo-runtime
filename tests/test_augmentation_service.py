@@ -37,7 +37,7 @@ class CountingPolicyEngine:
         return PolicyDecision(
             decision=PolicyDecisionValue.ALLOW,
             reason="allowed by test",
-            validated_fields=[PolicyValidatedField.TOOL_NAME],
+            validated_fields=list(PolicyValidatedField),
         )
 
 
@@ -85,6 +85,23 @@ def provider_output(payload: dict) -> str:
 
 
 class AugmentationServiceTests(unittest.TestCase):
+    def test_ambiguous_proposals_fall_back(self):
+        for payload in [
+            {"intent": "none", "arguments": {}, "confidence": 0.9},
+            {"intent": "echo", "suggested_action": "echo", "arguments": {"text": "hi"},
+             "confidence": float("nan")},
+        ]:
+            with self.subTest(payload=payload):
+                service = AugmentationService(proposal_provider=lambda *_: json.dumps(payload))
+                result = service.run(request(), context(), serialize_tool_catalog(production_registry))
+                self.assertTrue(result.fallback_used)
+                self.assertIsNone(result.proposed_action)
+
+    def test_dry_run_requires_an_explicit_boolean(self):
+        for model in (AgentRequest, AgentRunOptions):
+            with self.subTest(model=model), self.assertRaises(ValueError):
+                model(dry_run="off")
+
     def test_invalid_json_uses_fallback(self) -> None:
         service = AugmentationService(
             proposal_provider=lambda llm_input, agent_request: "not-json"

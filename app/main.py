@@ -11,6 +11,8 @@ Flujo:
 HTTP → routes → runtime → policies → tools
 """
 
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import health, agent, tools
@@ -39,3 +41,13 @@ app.add_middleware(
 app.include_router(health.router)
 app.include_router(agent.router, prefix="/agent")
 app.include_router(tools.router)
+
+if os.getenv("NUCLEO_TASKS_ENABLED") == "1":
+    from app.api.routes.inventory import router as inventory_router
+
+    app.include_router(inventory_router, prefix="/agent/v1/inventory")
+
+    if os.getenv("NUCLEO_CODE_SESSION"):
+        from app.api.routes.code_review import router as review_router
+
+        app.include_router(review_router, prefix="/agent/v1/code")

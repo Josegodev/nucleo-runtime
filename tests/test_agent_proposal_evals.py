@@ -74,6 +74,11 @@ class PromptAwareRouter:
 
 
 class AgentProposalEvalTests(unittest.TestCase):
+    def test_non_json_numbers_do_not_count_as_valid_json(self):
+        from runtime_lab.llm_lab.evals.run_agent_proposal_evals import parse_model_json
+
+        self.assertFalse(parse_model_json('{"confidence": NaN}')[0])
+
     def test_load_eval_cases_json(self) -> None:
         payload = load_eval_cases(DEFAULT_CASES_PATH)
 

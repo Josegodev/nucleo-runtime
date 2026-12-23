@@ -58,7 +58,7 @@ class CountingPolicyEngine:
         return PolicyDecision(
             decision=PolicyDecisionValue.ALLOW,
             reason="allowed by test",
-            validated_fields=[PolicyValidatedField.TOOL_NAME],
+            validated_fields=list(PolicyValidatedField),
         )
 
 

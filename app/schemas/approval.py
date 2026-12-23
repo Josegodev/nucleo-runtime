@@ -19,7 +19,7 @@ class ApprovalRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     trace_id: str = Field(min_length=1)
-    approved: bool
+    approved: bool = Field(strict=True)
 
 
 class ApprovalResponse(BaseModel):

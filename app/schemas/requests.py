@@ -72,7 +72,7 @@ class AgentRunOptions(BaseModel):
     backend: AgentBackend = AgentBackend.AUTO
     model_id: str = Field(default=DEFAULT_AUGMENTATION_MODEL_ID, min_length=1)
     agent_mode: AgentMode = AgentMode.PROPOSAL_ONLY
-    dry_run: bool = True
+    dry_run: bool = Field(default=True, strict=True)
 
     @field_validator("model_id")
     @classmethod
@@ -102,7 +102,7 @@ class AgentRequest(BaseModel):
     augmentation: AugmentationRequest | None = None
     tool: str | None = None
     payload: dict[str, Any] | None = None
-    dry_run: bool = True
+    dry_run: bool = Field(default=True, strict=True)
     experimental_tool_generation: bool = False
 
     _model_resolution_reason: str | None = PrivateAttr(default=None)

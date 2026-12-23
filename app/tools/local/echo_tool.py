@@ -12,7 +12,8 @@ from app.tools.base import BaseTool
 
 class EchoTool(BaseTool):
     name = "echo"
-    description = "A simple tool that returns the payload it receives."
+    description = "Una herramienta sencilla que devuelve el payload que recibe. Es útil para probar y depurar flujos de trabajo, ya que permite ver directamente los datos que se están procesando."
+
     read_only = True
     risk_level = "low"
     contract = ToolContractArtifact(

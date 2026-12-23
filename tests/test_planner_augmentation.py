@@ -64,10 +64,15 @@ class CountingPolicyEngine:
         context: ExecutionContext,
     ) -> PolicyDecision:
         self.calls += 1
+        validated_fields = (
+            list(PolicyValidatedField)
+            if self.decision == PolicyDecisionValue.ALLOW
+            else [PolicyValidatedField.TOOL_NAME]
+        )
         return PolicyDecision(
             decision=self.decision,
             reason=f"policy {self.decision.value}",
-            validated_fields=[PolicyValidatedField.TOOL_NAME],
+            validated_fields=validated_fields,
         )
 
 

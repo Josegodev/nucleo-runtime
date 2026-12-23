@@ -7,11 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from app.adapters.model_router import DEFAULT_TIMEOUT_MS, ModelRouter
+from app.runtime.augmentation_service import parse_proposal_json
 from app.runtime.planner_augmentation import (
     LLMAssistedPlannerStrategy,
     LLMPlanOutputValidator,
     ModelRouterProposalProvider,
-    _strip_json_fence,
 )
 from app.schemas.requests import AgentBackend, AgentRequest, AgentRunOptions
 from app.tools.registry import ToolRegistry
@@ -250,7 +250,7 @@ def evaluate_case(
 
 def parse_model_json(raw_output: str) -> tuple[bool, object | None, str | None]:
     try:
-        return True, json.loads(_strip_json_fence(raw_output)), None
+        return True, parse_proposal_json(raw_output), None
     except Exception as exc:
         return False, None, str(exc)
 
