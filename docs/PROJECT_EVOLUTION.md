@@ -50,3 +50,7 @@ python -m pytest -q tests runtime_lab/document_loader/tests
 The [offline demonstration](../examples/demo_nucleo.py) uses a simulated model and the real policy engine. The final scenario keeps the same synthetic user ID, changes the role from administrator to reader and checks the recorded denial. The tool receives zero calls. The HTTP profiles have separate identities, so this exercise does not demonstrate live account revocation over HTTP.
 
 The retry scenario checks one sequential replay of a saved result. The [approval design notes](decisions/004-approval.md) explain why a process crash between tool execution and persistence still requires investigation.
+
+## Authorship
+
+I started working on this project under my previous GitHub account, `@lince69p`, and now maintain it as [@Josegodev](https://github.com/Josegodev). Both accounts are mine. The history retains the original author names and dates for the commits carried over to this repository.
