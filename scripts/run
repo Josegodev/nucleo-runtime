@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Uso:
+  run vision RUTA_IMAGEN "PROMPT"
+
+Ejemplo:
+  run vision "/ruta/imagen.png" "Describe la imagen"
+EOF
+}
+
+if [[ $# -eq 0 ]]; then
+  usage
+  exit 2
+fi
+
+subcommand=$1
+shift
+
+case "$subcommand" in
+  vision)
+    if [[ $# -lt 2 ]]; then
+      usage
+      exit 2
+    fi
+
+    image_path=$1
+    shift
+    prompt="$*"
+    if [[ -z "${prompt//[[:space:]]/}" ]]; then
+      echo "ERROR: el prompt no puede estar vacio." >&2
+      exit 2
+    fi
+
+    script_path=$(readlink -f "${BASH_SOURCE[0]}")
+    nucleo_root=$(cd "$(dirname "$script_path")/.." && pwd)
+    cd "$nucleo_root"
+    exec python3 -m runtime_lab.llm_lab.vision_model_probe \
+      --image "$image_path" \
+      --prompt "$prompt"
+    ;;
+  -h|--help|help)
+    usage
+    ;;
+  *)
+    echo "ERROR: subcomando desconocido: $subcommand" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

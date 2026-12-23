@@ -15,54 +15,6 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
-from fastapi import FastAPI
-from pydantic import BaseModel
-from typing import List
-
-app = FastAPI()
-
-class RagRequest(BaseModel):
-    query: str
-    top_k: int = 5
-    model: str = "qwen"
-
-
-@app.post("/rag/model-answer")
-def rag_model_answer(req: RagRequest):
-
-    evidence = rag_search(req.query, top_k=req.top_k)
-
-    if not evidence:
-        return {
-            "status": "NO_EVIDENCE",
-            "answer": "NO_EVIDENCE_FOR_ANSWER",
-            "evidence": []
-        }
-
-    snippets = "\n\n".join([
-        f"[{e['source']}] {e['snippet']}" for e in evidence
-    ])
-
-    prompt = f"""
-Responde SOLO con la evidencia.
-
-Si no hay información suficiente:
-NO_EVIDENCE_FOR_ANSWER
-
-PREGUNTA:
-{req.query}
-
-EVIDENCIA:
-{snippets}
-"""
-
-    answer = call_lmstudio(req.model, prompt)
-
-    return {
-        "status": "MODEL_ANSWER_READY",
-        "answer": answer,
-        "evidence": evidence
-    }
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]

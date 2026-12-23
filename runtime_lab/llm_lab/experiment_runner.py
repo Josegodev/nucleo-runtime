@@ -9,6 +9,10 @@ import time
 from pathlib import Path
 from typing import Any
 
+# Direct script execution places the lab directory alone on the import path.
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 from experiment_artifact import (
     build_artifact,
     calculate_aggregate_rankings,

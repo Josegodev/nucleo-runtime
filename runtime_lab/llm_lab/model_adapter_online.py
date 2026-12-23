@@ -1,5 +1,8 @@
-from app.contracts.action_request import ActionRequest
+import json
+
+from app.domain.contracts.action_request import ActionRequest
+
 
 def parse_llm_output(raw: str) -> ActionRequest:
     data = json.loads(raw)
-    return ActionRequest(**data)  # aquí rompe si no cumple
+    return ActionRequest.model_validate(data)

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 import requests
 
+from app.adapters.ollama import MalformedResponseError, ModelNotAvailableError, call_ollama
 from app.schemas.artifacts import JsonValue
 from app.schemas.requests import (
     ALLOWED_AUGMENTATION_MODELS,
@@ -20,7 +21,6 @@ from app.schemas.requests import (
     AgentBackend,
     resolve_augmentation_model_id,
 )
-from runtime_lab.llm_lab.model_adapter import call_model
 
 
 DEFAULT_LOCAL_MODEL_ID = DEFAULT_AUGMENTATION_MODEL_ID
@@ -129,20 +129,40 @@ class ModelRouter:
         )
 
     def _call_local(self, model_id: str, prompt: str) -> ModelBackendCall:
-        call = call_model(
-            model_id,
-            prompt,
-            mode="ollama",
-            timeout_ms=self._timeout_ms,
-        )
+        start = time.perf_counter()
+        try:
+            output = call_ollama(
+                model_id,
+                prompt,
+                timeout_ms=self._timeout_ms,
+                system_message="Propose an action only. You cannot authorize or execute tools.",
+            )
+            if not output:
+                raise MalformedResponseError("Empty model output.")
+        except requests.exceptions.Timeout:
+            failure = ("timeout", "Model call exceeded configured timeout.")
+        except (ModelNotAvailableError, requests.exceptions.ConnectionError):
+            failure = ("model_not_available", "Local model is not available.")
+        except MalformedResponseError:
+            failure = ("malformed_response", "Model returned malformed response.")
+        except requests.exceptions.RequestException:
+            failure = ("generation_failed", "Local model request failed.")
+        else:
+            return ModelBackendCall(
+                backend_used=AgentBackend.LOCAL,
+                model_used=model_id,
+                success=True,
+                output=output,
+                latency_ms=self._elapsed_ms(start),
+            )
         return ModelBackendCall(
             backend_used=AgentBackend.LOCAL,
-            model_used=call.model_id,
-            success=call.status == "success",
-            output=call.output,
-            latency_ms=call.latency_ms,
-            error_type=call.error_type,
-            error_message=call.error_message,
+            model_used=model_id,
+            success=False,
+            output=None,
+            latency_ms=self._elapsed_ms(start),
+            error_type=failure[0],
+            error_message=failure[1],
         )
 
     def _call_openai(self, model_id: str, prompt: str) -> ModelBackendCall:
@@ -215,8 +235,8 @@ class ModelRouter:
     @staticmethod
     def _extract_openai_output(response: requests.Response) -> str:
         payload = response.json()
-        choices = payload.get("choices")
-        if not isinstance(choices, list) or not choices:
+        choices = payload.get("choices") if isinstance(payload, dict) else None
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             raise ValueError("OpenAI response did not contain choices.")
 
         message = choices[0].get("message")

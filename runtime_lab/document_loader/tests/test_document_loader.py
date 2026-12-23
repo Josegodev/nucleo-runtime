@@ -14,8 +14,8 @@ REPO_ROOT = DOC_LOADER_DIR.parents[1]
 if str(DOC_LOADER_DIR) not in sys.path:
     sys.path.insert(0, str(DOC_LOADER_DIR))
 
-from loader_config import PARSER_STATUS_NO_PARSER
-from parser_adapter import NoOpPdfParser
+PARSER_STATUS_NO_PARSER = importlib.import_module("loader_config").PARSER_STATUS_NO_PARSER
+NoOpPdfParser = importlib.import_module("parser_adapter").NoOpPdfParser
 
 
 OpenDataLoaderPdfParser = importlib.import_module(

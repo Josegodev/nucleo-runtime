@@ -30,3 +30,12 @@ def test_reject_invalid_confidence():
             payload={"text": "hola"},
             confidence=2.0,
         )
+
+
+def test_online_adapter_parses_only_the_action_request_contract():
+    from runtime_lab.llm_lab.model_adapter_online import parse_llm_output
+
+    valid = '{"tool_name":"echo","payload":{"text":"hola"},"confidence":0.9}'
+    assert parse_llm_output(valid).payload == {"text": "hola"}
+    with pytest.raises(ValidationError):
+        parse_llm_output(valid[:-1] + ',"approved":true}')

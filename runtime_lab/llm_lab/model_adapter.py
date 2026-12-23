@@ -1,27 +1,33 @@
 """Model call adapters for llm_lab experiments.
 
-Adapters are local to runtime_lab/llm_lab and do not call NUCLEO runtime.
+Mocks and image loading live here. Ollama transport is shared with the runtime.
 """
 
 from __future__ import annotations
 
+import base64
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 import requests
 
+from app.adapters.ollama import OLLAMA_MODEL_ALIASES as RUNTIME_ALIASES
+from app.adapters.ollama import MalformedResponseError, ModelNotAvailableError, call_ollama
+
 
 AdapterMode = Literal["mock_success", "mock_errors", "ollama"]
-OLLAMA_URL = "http://localhost:11434/api/chat"
-OLLAMA_TAGS_URL = "http://localhost:11434/api/tags"
+EKTOME_VISION_MODEL_ALIAS = "ektome-qwen3-vl"
+EKTOME_VISION_MODEL_ID = (
+    "hf.co/mradermacher/"
+    "Ektome-Qwen3-VL-8Bi-PristinelyUncensored-GGUF:Q4_K_M"
+)
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
 OLLAMA_MODEL_ALIASES = {
-    "qwen": ("qwen2.5-coder:7b",),
-    "qwen2.5-coder:7b": ("qwen2.5-coder:7b",),
-    "mistral": ("mistral:latest", "mistral"),
-    "mistral:latest": ("mistral:latest",),
-    "llama3.1": ("llama3.1:8b",),
-    "llama3.1:8b": ("llama3.1:8b",),
+    **RUNTIME_ALIASES,
+    EKTOME_VISION_MODEL_ALIAS: (EKTOME_VISION_MODEL_ID,),
+    EKTOME_VISION_MODEL_ID: (EKTOME_VISION_MODEL_ID,),
 }
 
 
@@ -35,15 +41,28 @@ class ModelCall:
     latency_ms: float
 
 
-def call_model(model_id: str, prompt: str, *, mode: AdapterMode, timeout_ms: int) -> ModelCall:
+def call_model(
+    model_id: str,
+    prompt: str,
+    *,
+    mode: AdapterMode,
+    timeout_ms: int,
+    image_path: str | Path | None = None,
+) -> ModelCall:
     start = time.perf_counter()
     try:
+        encoded_image = _encode_image(image_path) if image_path is not None else None
         if mode == "mock_success":
             output = _mock_success(model_id, prompt)
         elif mode == "mock_errors":
             output = _mock_errors(model_id, prompt)
         elif mode == "ollama":
-            output = _call_ollama_lab_model(model_id, prompt, timeout_ms=timeout_ms)
+            output = _call_ollama_lab_model(
+                model_id,
+                prompt,
+                timeout_ms=timeout_ms,
+                encoded_image=encoded_image,
+            )
         else:
             return _error(model_id, "unsupported_feature", f"Unsupported adapter mode: {mode}", start)
     except TimeoutError:
@@ -54,6 +73,8 @@ def call_model(model_id: str, prompt: str, *, mode: AdapterMode, timeout_ms: int
         return _error(model_id, "model_not_available", "Model is not available in llm_lab.", start)
     except MalformedResponseError:
         return _error(model_id, "malformed_response", "Model returned malformed response.", start)
+    except InvalidImageError as exc:
+        return _error(model_id, "invalid_input", str(exc), start)
     except requests.exceptions.ConnectionError:
         return _error(model_id, "model_not_available", "Local model endpoint is not available.", start)
     except requests.exceptions.HTTPError:
@@ -84,11 +105,7 @@ def call_model(model_id: str, prompt: str, *, mode: AdapterMode, timeout_ms: int
     )
 
 
-class ModelNotAvailableError(RuntimeError):
-    pass
-
-
-class MalformedResponseError(RuntimeError):
+class InvalidImageError(ValueError):
     pass
 
 
@@ -136,76 +153,54 @@ def _labels_from_prompt(prompt: str) -> list[str]:
     return labels
 
 
-def _call_ollama_lab_model(model_id: str, prompt: str, *, timeout_ms: int) -> str:
-    """Call local Ollama through one deterministic llm_lab adapter path."""
-    timeout_seconds = max(timeout_ms / 1000, 1)
-    available_models = _fetch_available_ollama_models(timeout_seconds=timeout_seconds)
-    ollama_model = _resolve_ollama_model(model_id, available_models)
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "You are running inside runtime_lab/llm_lab. "
-                "Answer only the current experiment prompt. "
-                "Do not assume access to NUCLEO Runtime, tools, or policy."
-            ),
-        },
-        {"role": "user", "content": prompt},
-    ]
-    response = requests.post(
-        OLLAMA_URL,
-        json={"model": ollama_model, "messages": messages, "stream": False},
-        timeout=timeout_seconds,
+def _call_ollama_lab_model(
+    model_id: str,
+    prompt: str,
+    *,
+    timeout_ms: int,
+    encoded_image: str | None = None,
+) -> str:
+    return call_ollama(
+        EKTOME_VISION_MODEL_ID if model_id == EKTOME_VISION_MODEL_ALIAS else model_id,
+        prompt,
+        timeout_ms=timeout_ms,
+        system_message=(
+            "You are running inside runtime_lab/llm_lab. "
+            "Answer only the current experiment prompt. "
+            "Do not assume access to NUCLEO Runtime, tools, or policy."
+        ),
+        encoded_image=encoded_image,
     )
-    if response.status_code == 404:
-        raise ModelNotAvailableError("Ollama model was not found.")
-    response.raise_for_status()
-    return _extract_ollama_answer(response)
 
 
-def _resolve_ollama_model(model_id: str, available_models: set[str]) -> str:
-    requested = model_id.strip()
-    if requested in available_models:
-        return requested
+def _encode_image(image_path: str | Path) -> str:
+    path = Path(image_path).expanduser()
+    if not path.is_file():
+        raise InvalidImageError(f"Image file does not exist: {path}")
 
-    for candidate in OLLAMA_MODEL_ALIASES.get(requested, ()):
-        if candidate in available_models:
-            return candidate
-
-    raise ModelNotAvailableError(f"Ollama model is not installed or supported: {model_id}")
-
-
-def _fetch_available_ollama_models(*, timeout_seconds: float) -> set[str]:
-    response = requests.get(OLLAMA_TAGS_URL, timeout=timeout_seconds)
-    response.raise_for_status()
     try:
-        payload = response.json()
-    except ValueError as exc:
-        raise MalformedResponseError("Ollama model list response was not valid JSON.") from exc
+        image_bytes = path.read_bytes()
+    except OSError as exc:
+        raise InvalidImageError(f"Image file could not be read: {path}") from exc
 
-    models = payload.get("models")
-    if not isinstance(models, list):
-        raise MalformedResponseError("Ollama model list response did not contain a models list.")
+    if not image_bytes:
+        raise InvalidImageError(f"Image file is empty: {path}")
+    if len(image_bytes) > MAX_IMAGE_BYTES:
+        raise InvalidImageError(
+            f"Image file exceeds the {MAX_IMAGE_BYTES // (1024 * 1024)} MB limit: {path}"
+        )
+    if not _is_supported_image(image_bytes):
+        raise InvalidImageError("Image must contain valid JPEG, PNG, or WebP data.")
 
-    return {
-        item.get("name")
-        for item in models
-        if isinstance(item, dict) and isinstance(item.get("name"), str)
-    }
+    return base64.b64encode(image_bytes).decode("ascii")
 
 
-def _extract_ollama_answer(response: requests.Response) -> str:
-    try:
-        payload = response.json()
-    except ValueError as exc:
-        raise MalformedResponseError("Ollama response was not valid JSON.") from exc
-
-    message = payload.get("message")
-    if not isinstance(message, dict):
-        raise MalformedResponseError("Ollama response did not contain a message object.")
-
-    content = message.get("content")
-    if not isinstance(content, str):
-        raise MalformedResponseError("Ollama response message did not contain string content.")
-
-    return content.strip()
+def _is_supported_image(image_bytes: bytes) -> bool:
+    is_jpeg = image_bytes.startswith(b"\xff\xd8\xff")
+    is_png = image_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+    is_webp = (
+        len(image_bytes) >= 12
+        and image_bytes.startswith(b"RIFF")
+        and image_bytes[8:12] == b"WEBP"
+    )
+    return is_jpeg or is_png or is_webp
