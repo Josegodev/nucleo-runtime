@@ -43,7 +43,7 @@ Para Productive Agent Console v0, la request usa:
 Responsabilidades:
 
 - seleccionar `local`, `openai` o `auto`
-- llamar a Ollama local mediante `runtime_lab/llm_lab/model_adapter.py`
+- llamar a Ollama local mediante `app/adapters/ollama.py`
 - llamar a OpenAI mediante la API HTTP de chat completions
 - devolver un contrato normalizado unico
 

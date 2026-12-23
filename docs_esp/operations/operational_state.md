@@ -96,7 +96,7 @@ Integración actual con el runtime:
 
 - el runtime de producción no llama directamente a la capa de laboratorio
 - `app/adapters/model_router.py` reutiliza
-  `runtime_lab/llm_lab/model_adapter.py` como adaptador de proveedor de modelo
+  `app/adapters/ollama.py` como adaptador de proveedor de modelo
   para augmentación controlada del Planner
 - la capa de laboratorio no interactúa por sí misma con `PolicyEngine`,
   `ToolRegistry` ni `Tools` de producción

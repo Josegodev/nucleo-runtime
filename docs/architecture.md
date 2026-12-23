@@ -119,6 +119,7 @@ Invalid LLM output falls back to deterministic planning.
 - Requires authenticated execution context
 - Allows `echo`
 - Allows `disk_info`
+- Allows `project_inventory` within the fixed NUCLEO root
 - Allows `system_info` only for `admin`
 - Denies all other production tools by name
 - Returns strict `PolicyDecision` artifacts using `PolicyDecisionValue`
@@ -137,7 +138,7 @@ Invalid LLM output falls back to deterministic planning.
 `runtime_lab/llm_lab/` is present inside the repository, but it is not part of
 the stable execution authority. The production runtime does not call this lab
 layer directly; controlled Planner augmentation uses `app/adapters/model_router.py`,
-which reuses `runtime_lab/llm_lab/model_adapter.py` only as a provider adapter.
+which reuses `app/adapters/ollama.py` only as a provider adapter.
 
 It may:
 
@@ -162,6 +163,7 @@ Currently registered at import time in the production runtime:
 - `echo`
 - `system_info`
 - `disk_info`
+- `project_inventory` (read-only, fixed NUCLEO root)
 
 ### AgentResponse
 
@@ -237,9 +239,9 @@ Current fields:
 - `validated_fields`
 - `version`
 
-`PolicyDecision` is strict: it uses `strict=True` and `extra="forbid"`.
-String decisions such as `"allow"` or `"deny"` are not accepted as valid
-contract input.
+`PolicyDecision` uses `strict=True` and `extra="forbid"`. Python callers
+must supply enum members. When loading a JSON record, Pydantic decodes
+the serialized enum values and checks the required fields for an allowance.
 
 ### Runtime Trace
 

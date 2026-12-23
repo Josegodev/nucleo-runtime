@@ -60,6 +60,7 @@ AgentRequest
 - Deny-by-default on production tool names
 - Allows `echo`
 - Allows `disk_info`
+- Allows `project_inventory` with its bounded depth and fixed project root
 - Allows `system_info` only for admin context
 
 ### Production Tools
@@ -67,6 +68,7 @@ AgentRequest
 - `echo`
 - `system_info`
 - `disk_info`
+- `project_inventory`
 
 ### Experimental Lab
 
@@ -92,7 +94,7 @@ Purpose:
 Current integration with runtime:
 
 - production runtime does not call the lab layer directly
-- `app/adapters/model_router.py` reuses `runtime_lab/llm_lab/model_adapter.py`
+- `app/adapters/model_router.py` reuses `app/adapters/ollama.py`
   as a model-provider adapter for controlled Planner augmentation
 - no interaction with `PolicyEngine`, `ToolRegistry`, or production `Tools`
   happens from the lab layer itself
@@ -130,7 +132,7 @@ Related context-export script:
 - LLM-assisted planning is proposal-only and validates output against
   `ToolRegistry` contracts
 - `dry_run` is structurally enforced: tools are not executed
-- Production policy does not deeply evaluate payload
+- Production policy validates the payload against the selected tool's input schema
 - Experimental generated tools are not auto-registered in production
 - `POST /agent/run` idempotency is handled at the API boundary, before
   `AgentService` delegates into `AgentRuntime`

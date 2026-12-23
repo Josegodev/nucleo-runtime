@@ -238,7 +238,7 @@ Con Ollama levantado y el modelo descargado:
 Crear entorno:
 
 ```bash
-cd /home/user/NUCLEO
+cd "$HOME/NUCLEO"  # or the root of your checkout
 python3 -m venv .venv
 ```
 
@@ -308,7 +308,7 @@ genera un informe markdown de auditoria HARDENING.
 Uso:
 
 ```bash
-NUCLEO_REPO_PATH=/home/user/NUCLEO .venv/bin/python runtime_lab/llm_lab/nucleo_state_review.py
+NUCLEO_REPO_PATH="$PWD" .venv/bin/python runtime_lab/llm_lab/nucleo_state_review.py
 ```
 
 Salida:
@@ -441,3 +441,38 @@ Restricciones:
 - no decide politica
 - no persiste API keys
 - no permite que un LLM ejecute tools ni controle el runtime de NUCLEO
+
+## Prueba visual aislada
+
+El alias experimental `ektome-qwen3-vl` resuelve al modelo GGUF
+`Ektome-Qwen3-VL-8Bi-PristinelyUncensored` en cuantizacion `Q4_K_M`.
+Esta ruta acepta una imagen JPEG, PNG o WebP de hasta 20 MB y devuelve texto;
+analiza imagenes, pero no genera archivos de imagen.
+
+Instalar el modelo en Ollama:
+
+```bash
+ollama pull hf.co/mradermacher/Ektome-Qwen3-VL-8Bi-PristinelyUncensored-GGUF:Q4_K_M
+```
+
+Ejecutar una prueba desde la raiz del repositorio:
+
+```bash
+python3 -m runtime_lab.llm_lab.vision_model_probe \
+  --image /ruta/absoluta/imagen.jpg \
+  --prompt "Describe esta imagen y senala cualquier texto visible"
+```
+
+El comando devuelve codigo `1` y un error normalizado si la imagen no existe,
+esta vacia, supera el limite, tiene un formato no admitido o el modelo no esta
+disponible en Ollama. Esta integracion permanece fuera del runtime productivo,
+PolicyEngine, Orchestrator y ToolRegistry.
+
+Si el enlace `~/.local/bin/run` apunta a `scripts/run`, la forma abreviada es:
+
+```bash
+run vision "/ruta/absoluta/imagen.jpg" "Describe la imagen"
+```
+
+La ruta puede contener espacios si se escribe entre comillas. El resto de los
+argumentos despues de la ruta se unen como un unico prompt.

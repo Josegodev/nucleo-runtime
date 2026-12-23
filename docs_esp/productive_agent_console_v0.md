@@ -193,7 +193,7 @@ El runtime mantiene `trace_id` en `AgentResponse`.
 
 `app/adapters/model_router.py` encapsula la selección de modelo:
 
-- `local`: usa Ollama mediante `runtime_lab/llm_lab/model_adapter.py`.
+- `local`: usa Ollama mediante `app/adapters/ollama.py`.
 - `openai`: usa OpenAI si `OPENAI_API_KEY` está configurada.
 - `auto`: intenta local primero y cae a OpenAI si local falla.
 

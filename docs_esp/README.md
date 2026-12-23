@@ -1,5 +1,11 @@
 # NUCLEO
 
+> Notas históricas en español. Usa el [README actual](../README.md) para instalación, permisos, demostraciones y limitaciones. Los comandos de esta página parten de la raíz del proyecto.
+
+**Revisión de código local.** El escritorio permite [analizar un archivo y aprobar un cambio acotado](../docs/CODE_REVIEW_V1.md). La escritura requiere `locales-run --nucleo --editar` y el perfil `admin`.
+
+**Inventario desde LOCALES.** Con ambos repositorios hermanos, `locales-run --nucleo` activa el recorrido opcional de lectura. El servidor conserva la política, la aprobación y la ejecución. Consulta el [contrato inventory.v1](../docs/INVENTORY_V1.md).
+
 NUCLEO es un runtime de agentes modulares construido sobre FastAPI. Su objetivo es ejecutar peticiones de usuario mediante un pipeline controlado y auditable, evitando comportamientos opacos y separando con claridad decisión, validación y ejecución.
 
 ## Qué hace (en 30 segundos)
@@ -124,8 +130,9 @@ Garantías actuales:
   - `echo`
   - `system_info`
   - `disk_info`
+  - `project_inventory` (solo lectura, limitado a la raíz de NUCLEO)
 - Resultado estructurado conservado en `AgentResponse.result`
-- Fase HARDENING en curso:
+- Contratos verificados en el [cierre de HARDENING del núcleo local](../docs/CONTRACT_POLICY_TOOLREGISTRY.md):
   - contratos runtime-policy-registry más explícitos
   - Planner devuelve `planned` o `no_plan`
   - `no_plan` no ejecuta tools
@@ -137,10 +144,8 @@ Garantías actuales:
 ### Experimental, no producción
 
 Existen módulos y artefactos de laboratorio aislados en `runtime_lab/`, pero no
-son autoridad de ejecución. La única reutilización productiva actual es
-`runtime_lab/llm_lab/model_adapter.py` a través de
-`app/adapters/model_router.py`, exclusivamente como frontera de modelo para la
-augmentación controlada del Planner.
+son autoridad de ejecución. El runtime y los experimentos comparten el
+transporte de Ollama desde `app/adapters/ollama.py`.
 
 ### LLM Lab / Ruta lateral experimental
 
@@ -393,9 +398,7 @@ http://127.0.0.1:8000/docs
 
 El sistema utiliza API key por request mediante `Authorization: Bearer <token>`.
 
-Clave de desarrollo disponible en la configuración actual:
-
-- `<REDACTED_PROFILE_1>`
+Configura una clave privada antes de iniciar el servidor mediante `NUCLEO_READER_KEY` o `NUCLEO_ADMIN_KEY`. Los ejemplos con proveedor externo pueden tener coste.
 
 ## Ejemplo de uso
 
@@ -418,7 +421,7 @@ Clave de desarrollo disponible en la configuración actual:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/agent/run \
-  -H "Authorization: Bearer <REDACTED_PROFILE_1>" \
+  -H "Authorization: Bearer ${NUCLEO_ADMIN_KEY}" \
   -H "Content-Type: application/json" \
   -d "{\"input\":\"haz echo de hola\",\"context\":{},\"options\":{\"backend\":\"openai\",\"model_id\":\"gpt-4o-mini\",\"agent_mode\":\"proposal_only\",\"dry_run\":true}}"
 ```

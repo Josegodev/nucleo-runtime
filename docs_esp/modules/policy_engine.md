@@ -18,6 +18,8 @@ Validar si una ejecución planificada de una tool de producción está permitida
 - deniega requests no autenticadas
 - permite `echo`
 - permite `disk_info`
+- permite `project_inventory` en la raíz fija de NUCLEO
+- verifica el registro, el tipo de `dry_run` y el contrato de entrada de la herramienta
 - permite `system_info` solo cuando `admin` está presente en los roles
 - deniega cualquier otro nombre de tool
 
@@ -30,7 +32,7 @@ Devuelve una `PolicyDecision` con:
 
 `PolicyDecision` es estricto y rechaza entradas ambiguas:
 
-- `decision` debe ser un enum `PolicyDecisionValue`, no un string libre
+- `decision` exige un miembro de `PolicyDecisionValue` en Python
 - `validated_fields` debe contener valores enum `PolicyValidatedField`
 - los campos desconocidos se rechazan con `extra="forbid"`
 
@@ -50,7 +52,6 @@ ejecución. La decisión inicial queda persistida solo como contexto de auditor�
 
 ## Lo que actualmente no hace
 
-- no valida la forma del payload contra el contrato de la tool seleccionada
 - no toma decisiones diferentes por `dry_run`; el runtime impone la no ejecución
 - no usa `read_only` ni `risk_level`
 - no gobierna directamente la generación de artefactos del laboratorio

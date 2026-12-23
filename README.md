@@ -1,479 +1,181 @@
-# NUCLEO
+# NUCLEO — A deterministic runtime for controlled AI tool execution
 
-NUCLEO es un runtime de agentes modulares construido sobre FastAPI. Su objetivo es ejecutar peticiones de usuario mediante un pipeline controlado y auditable, evitando comportamientos opacos y separando con claridad decisión, validación y ejecución.
+What happens if a user loses administrator privileges between an AI proposal and its approval?
 
-## Qué hace (en 30 segundos)
+NUCLEO loads the action the user reviewed, evaluates it against the current execution context and denies `system_info` before the tool runs. The [offline demo](examples/demo_nucleo.py) checks this with the real Python runtime, two synthetic role contexts for the same user and a simulated model provider.
 
-NUCLEO permite automatizar tareas sobre datos reales de forma controlada.
+**Python 3.12 · FastAPI · Pydantic · Linux** — This is a local engineering project. The policy checks and execution flow are deterministic for the same inputs and state. Model output, external data, identifiers and timestamps can vary.
 
-Ejemplo real:
+[Explore the project history and design decisions](docs/PROJECT_EVOLUTION.md)
 
-- Input: datos de producción con errores (CSV incompletos, valores ambiguos)
-- Proceso: validación estructural + decisión controlada
-- Output: datos limpios y agregados listos para uso operativo
+## Quick start
 
-### Ejemplo
-
-Input:caja_1,caja_2,caja_3
-5,,8
-,, 
-10,6,x
-
-Output:
-Trabajador A → 13 kg
-Errores detectados → 2 filas inválidas
-
-Esto evita ejecutar acciones sobre datos incorrectos y permite automatizar procesos manteniendo control total sobre la ejecución.
-
-## Uso de IA (controlado)
-
-NUCLEO está diseñado para integrar modelos de lenguaje (LLMs) sin perder control del sistema.
-
-Uso actual:
-
-- interpretación de valores ambiguos
-- limpieza de datos no estructurados
-- asistencia en validación
-- augmentación controlada del Planner para producir propuestas estructuradas
-
-El modelo nunca ejecuta directamente acciones:
-todas pasan por validación explícita en el runtime.
-
-## Estado documental
-
-La documentación del repositorio sigue esta convención:
-
-- `docs/architecture.md` describe arquitectura verificada en código.
-- `docs/vision/architecture_vision.md` describe arquitectura objetivo.
-- `docs/operations/` recoge estado operativo y session logs.
-- `docs/audits/` recoge evaluaciones críticas y consistencia documental.
-
-Si un documento describe una capacidad futura o experimental, debe indicarlo explícitamente.
-
-## Arquitectura verificada
-
-El flujo estable actual es:
-
-Request  
-→ API  
-→ AgentService  
-→ AgentRuntime  
-→ Planner  
-→ PolicyEngine  
-→ ToolRegistry  
-→ Tool / Proposal
-→ AgentResponse
-
-### Componentes verificados
-
-- `Planner` adapta intención a una acción candidata determinista.
-- `Planner` puede usar augmentación LLM controlada en `proposal_only`, pero solo
-  para producir una propuesta validada.
-- `ToolRegistry` es la fuente de verdad de tools ejecutables.
-- `PolicyEngine` autoriza la ejecución según autenticación, rol y nombre de tool.
-- `Tool` ejecuta la acción real.
-- `AgentResponse` devuelve `status`, `result`, `errors`, `trace_id` y `version`.
-
-### Agent Runtime (Controlled Execution)
-
-El flujo controlado actual es:
-
-```text
-Request
--> Planner (determinista + LLM augmentation)
--> PolicyEngine
--> ToolRegistry
--> Proposal (dry_run)
--> Approval Gate
--> Execution
-```
-
-Hay tres conceptos separados:
-
-- `proposal_only`: el Planner puede usar el LLM para proponer una acción, pero
-  la salida se normaliza, se parsea como JSON y se valida contra contratos reales
-  de `ToolRegistry`.
-- `approve`: `POST /agent/approve` recibe solo `trace_id` y `approved`; no llama
-  al Planner ni al LLM.
-- execution: una tool solo se ejecuta después de recuperar la proposal
-  persistida, revalidar `PolicyEngine`, resolver de nuevo `ToolRegistry` y
-  validar el payload contra el contrato de la tool.
-
-Garantías actuales:
-
-- el LLM no ejecuta tools
-- `PolicyEngine` interviene antes de cualquier ejecución real
-- la validación de payload es estricta y no acepta campos extra
-- si la salida LLM es inválida, se usa fallback determinista
-- `dry_run=true` no llama a `tool.run(...)`
-- una proposal ya `EXECUTED` no se reejecuta en una segunda aprobación
-
-## Estado actual del runtime
-
-### Implementado actualmente
-
-- API FastAPI funcional
-- Endpoint `POST /agent/run`
-- Endpoint `POST /agent/approve`
-- Endpoint `GET /tools`
-- Endpoint `GET /`
-- Endpoint `GET /health`
-- Autenticación por API key por request
-- `ExecutionContext` propagado por runtime, policy y tools
-- Tools de producción:
-  - `echo`
-  - `system_info`
-  - `disk_info`
-- Resultado estructurado conservado en `AgentResponse.result`
-- Fase HARDENING en curso:
-  - contratos runtime-policy-registry más explícitos
-  - Planner devuelve `planned` o `no_plan`
-  - `no_plan` no ejecuta tools
-  - `dry_run` no ejecuta la tool real
-  - `proposal_only` persiste proposals por `trace_id`
-  - `/agent/approve` ejecuta solo proposals persistidas y aprobadas
-  - trazabilidad interna mínima en memoria para el runtime
-
-### Experimental, no producción
-
-Existen módulos y artefactos de laboratorio aislados en `runtime_lab/`, pero no
-son autoridad de ejecución. La única reutilización productiva actual es
-`runtime_lab/llm_lab/model_adapter.py` a través de
-`app/adapters/model_router.py`, exclusivamente como frontera de modelo para la
-augmentación controlada del Planner.
-
-### LLM Lab / Ruta lateral experimental
-
-`runtime_lab/llm_lab/` vive dentro del repositorio para facilitar observación y
-consultas locales con modelos. Sus experimentos siguen fuera del runtime de
-NUCLEO. El runtime productivo no llama directamente a esta capa; usa
-`app/adapters/model_router.py`.
-
-Propósito:
-
-- cargar contexto documentado de NUCLEO para revisión externa
-- ejecutar chats locales de laboratorio con SQLite y Ollama
-- generar informes markdown de revisión HARDENING
-
-Estado actual:
-
-- experimental
-- ruta lateral de solo observación respecto al runtime productivo
-- sin autoridad sobre `AgentService`, `AgentRuntime`, `Planner`,
-  `PolicyEngine`, `ToolRegistry` ni `Tools`
-
-Prohibido para esta ruta:
-
-- ejecutar tools de producción
-- modificar policy
-- llamar automáticamente a `/agent/run`
-- actuar como Planner
-- registrar tools en el `ToolRegistry` de producción
-
-Referencia operativa: `docs/operations/operational_state.md`.
-
-## llm_lab (Experimental Layer)
-
-`runtime_lab/llm_lab/` es una capa experimental para ejecutar comparaciones
-deterministas entre modelos locales y guardar artefactos auditables.
-
-Propósito:
-
-- experimentación multi-modelo fuera del runtime principal
-- ejecución local con modelos disponibles vía Ollama
-- ejecución remota opcional en experimentos mediante `model_id` prefijado
-- conservación de resultados como artefactos JSON versionados
-- validación explícita de errores, rankings y síntesis
-
-No forma parte de NUCLEO core. No llama a `AgentService`, `AgentRuntime`,
-`Planner`, `PolicyEngine`, `ToolRegistry`, `Tools` ni `AgentResponse`.
-
-Componentes principales:
-
-- `runtime_lab/llm_lab/experiment_runner.py`
-- `runtime_lab/llm_lab/experiment_artifact.py`
-- `runtime_lab/llm_lab/experiment_validator.py`
-- `runtime_lab/docs/llm_lab_experiment_artifact_contract.md`
-
-Los experimentos producen:
-
-```text
-runtime_lab/llm_lab/artifacts/{experiment_id}.json
-```
-
-Los artefactos generados no se versionan salvo `.gitkeep`.
-
-### Running experiments
-
-Mock determinista con errores explícitos:
+For a fresh checkout, use the directory name `NUCLEO` so the optional LOCALES desktop integration can find it.
 
 ```bash
-python runtime_lab/llm_lab/experiment_runner.py \
-  --mode mock \
-  --input "Compara inferencia local y remota en fase HARDENING"
+git clone https://github.com/Josegodev/nucleo-runtime.git NUCLEO
+cd NUCLEO
 ```
 
-Mock determinista exitoso:
+From the repository root, create a dedicated environment. On Linux, install Python 3.12 with its `venv` module first. Installation needs package access. The demo and ordinary tests run offline.
 
 ```bash
-python runtime_lab/llm_lab/experiment_runner.py \
-  --mode mock-success \
-  --input "Resume el objetivo de un artefacto auditable"
-```
-
-Ollama local, si `qwen` y `mistral` están disponibles:
-
-```bash
-python runtime_lab/llm_lab/experiment_runner.py \
-  --mode ollama \
-  --stage1-models qwen,mistral \
-  --stage2-reviewers qwen,mistral \
-  --chairman qwen \
-  --input "Explica el contrato de artefactos de llm_lab"
-```
-
-El mismo modo `ollama` se conserva como ruta de ejecución real por
-compatibilidad. `model_adapter.py` infiere el proveedor desde el `model_id`:
-
-```text
-qwen                 -> Ollama local
-mistral              -> Ollama local
-llama3.1:8b          -> Ollama local
-openai:gpt-4o        -> OpenAI-compatible
-a-... -> Anthropic
-google:gemini-...    -> Google
-```
-
-Las claves remotas se leen solo desde variables de entorno:
-
-```text
-OPENAI_API_KEY
-OPENAI_BASE_URL   # opcional
-ANTHROPIC_API_KEY
-GOOGLE_API_KEY
-```
-
-Estas claves no se guardan en artefactos. El schema de artefacto sigue siendo
-`llm_lab.experiment.v1`.
-
-### llm_lab UI / Productive Agent Console v0
-
-`runtime_lab/llm_lab_ui/` contiene actualmente la consola local
-`Productive Agent Console v0`.
-
-La consola:
-
-- llama al endpoint real `POST /agent/run`
-- envía `agent_mode="proposal_only"` y `dry_run=true`
-- permite seleccionar `backend` y `model_id`
-- muestra proposal, modelo usado, backend usado y latencia
-- puede llamar a `POST /agent/approve` para aprobar o rechazar una proposal
-- no ejecuta tools
-- no decide política
-- no permite que un LLM ejecute tools ni controle el runtime
-
-Arranque local:
-
-```bash
-python -m uvicorn runtime_lab.llm_lab_ui.backend.main:app \
-  --host 127.0.0.1 \
-  --port 8765
-```
-
-Abrir:
-
-```text
-http://127.0.0.1:8765/
-```
-
-Referencia: `docs_esp/productive_agent_console_v0.md`.
-
-### Runtime Audit UI (Local Dev)
-
-`runtime_lab/runtime_audit_ui/` contiene una consola estática mínima para
-verificar el contrato HTTP del runtime de NUCLEO desde navegador.
-
-La UI:
-
-- llama a `POST /agent/run`
-- llama a `GET /tools`
-- llama a `GET /health`
-- muestra la respuesta completa como JSON
-- no decide tools
-- no evalúa policy
-- no modifica el runtime
-- no integra LLMs
-- no llama a `runtime_lab/llm_lab`
-
-Arranque local recomendado:
-
-```bash
-.venv/bin/python -m uvicorn app.main:app \
-  --host 127.0.0.1 \
-  --port 8001
-```
-
-```bash
-.venv/bin/python -m http.server 8767 \
-  --directory runtime_lab/runtime_audit_ui/frontend
-```
-
-Abrir:
-
-```text
-http://127.0.0.1:8767/
-```
-
-En la UI, configurar `API base URL` como:
-
-```text
-http://127.0.0.1:8001
-```
-
-El CORS local para esta consola está declarado en `app/main.py` y permite solo:
-
-- `http://127.0.0.1:8766`
-- `http://127.0.0.1:8767`
-- `http://localhost:8766`
-- `http://localhost:8767`
-
-Métodos permitidos: `GET`, `POST`, `OPTIONS`.
-
-Headers permitidos: `Authorization`, `Content-Type`.
-
-Nota de trazabilidad: `AgentResponse` no expone actualmente un `request_id`
-top-level. Algunas tools pueden incluirlo dentro de `result`, pero no es parte
-garantizada del contrato público.
-
-### External audits
-
-`external/` se usa solo como área de investigación y auditoría externa.
-
-Referencias auditadas:
-
-- `external/shimmy`: candidato externo de backend de inferencia.
-- `external/llm-council`: referencia conceptual para orquestación de
-  experimentos multi-modelo en `llm_lab`.
-
-Estas referencias no forman parte del runtime de NUCLEO y no deben ser usadas
-como dependencias del core. Los informes se guardan bajo `runtime_lab/audit/`.
-
-### No implementado todavía
-
-- Promoción automática desde staging a producción
-- Ejecución de tools generadas en el registry principal
-- Exposición pública de trazas por API
-- Persistencia de trazas fuera de memoria
-- Memoria conversacional
-- Tool chaining o ejecución multi-step
-
-## Quick start:
-
+python3.12 -m venv .venv
 source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m pip check
+python -m ruff check .
+python -B -m examples.demo_nucleo
+python -m pytest -q tests runtime_lab/document_loader/tests
+```
 
-### 1. Instalar dependencias
+[requirements.txt](requirements.txt) contains the API dependencies. [requirements-dev.txt](requirements-dev.txt) adds pytest and Ruff. The optional [agricultural data scripts](runtime_lab/recoleccion/scripts/) have a [separate requirements file](runtime_lab/recoleccion/requirements.txt).
+
+## Offline demo
+
+The demonstration uses temporary storage and does not require credentials, hardware acceleration, LOCALES or a running model. Any failed check produces a nonzero exit code.
+
+| Scenario | What the program checks |
+| --- | --- |
+| A · Wrong argument | Valid JSON with `{"message":"hola"}` fails the echo contract. The fallback finds no matching rule and saves no action. |
+| B · Correct argument | `{"text":"hola"}` passes the same validator. The runtime persists a `PROPOSED` action with zero tool calls. |
+| Sequential approval retry | The first approval runs the real echo tool. The second returns the saved result. The provider call count stays unchanged. |
+| Role change | An administrator proposes `system_info`. The same synthetic identity now has only the reader role. Policy denies approval and a guard verifies zero host queries. |
+
+A JSON parser can accept both objects. The [echo payload](app/schemas/artifacts.py) requires a nonblank string named `text` and forbids extra fields. Even a contract-valid action can misunderstand a user's intent. The demo measures the behavior of the control flow, not model accuracy.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    API[FastAPI] --> S[AgentService] --> R[AgentRuntime]
+    R --> P[Planner]
+    P -->|PlannedAction| R
+    R --> E[PolicyEngine]
+    E -->|PolicyDecision| R
+    E -->|Checks membership| G[ToolRegistry]
+    R -->|Resolves allowed tool| G
+    R -->|Invokes and validates| T[Tool]
+    R --> A[ApprovalStore]
+    R --> O[AgentResponse or ApprovalResponse]
+    R -. Optional .-> M[AugmentationService]
+    L[Experimental lab] -. Uses shared transport .-> H[Ollama adapter]
+    M --> B[ModelRouter] --> H
+```
+
+| Read in this order | Responsibility |
+| --- | --- |
+| [API](app/api/routes/agent.py) and [service](app/services/agent_service.py) | Build an authenticated context through a dependency and dispatch requests. The caller's JSON context cannot grant roles. |
+| [Runtime](app/runtime/orchestrator.py) and [planner](app/runtime/planner.py) | Coordinate planning, policy, validation, invocation and responses. The planner selects a candidate from registered tools. |
+| [Policy](app/policies/engine.py) and [decision](app/policies/models.py) | Check authentication, known name, registration, boolean dry run, payload and role. An allowance missing a check fails validation. |
+| [Registry](app/tools/registry.py) and [base tool](app/tools/base.py) | Bind names to implementations and enforce declared input and output schemas. The default planner and policy share the runtime's registry. |
+| [Approval store](app/services/approval/approval_store.py) and [tracer](app/runtime/tracing.py) | Store proposals and transitions as JSON. Keep ordinary planner, policy, registry and tool steps in memory. |
+
+## Execution and policy
+
+```mermaid
+flowchart TD
+    Q[Validated request] --> P[Select explicit tool or match a rule]
+    P -->|No plan| Stop[Return rejection]
+    P -->|Candidate| D{Policy allows?}
+    D -->|No| Stop
+    D -->|Yes| V[Resolve tool and validate input]
+    V -->|Invalid| Stop
+    V -->|Valid| Dry{Dry run?}
+    Dry -->|Yes| Preview[Return preview without invocation]
+    Dry -->|No| Exec[Run tool and validate output]
+```
+
+The general API has two paths. A direct, authenticated request without proposal options can execute an allowed tool with `dry_run: false`. A regular dry run previews the action. Only proposal mode persists an approvable plan and forces a dry run. The optional desktop inventory adds a separate session-bound approval protocol.
+
+The default registry contains `echo`, `disk_info`, `system_info` and `project_inventory`. The first two accept a text value and an optional filesystem path respectively. `system_info` requires the admin role. Inventory lists bounded metadata under the configured project root. `GET /tools` exposes the contracts. Direct disk queries operate on the server filesystem. Keep this API on a trusted local machine.
+
+## Model integration
+
+```mermaid
+flowchart LR
+    Q[Proposal-only request] --> S[AugmentationService]
+    S --> M[ModelRouter] --> B[Ollama or OpenAI]
+    B --> V{JSON, catalog and payload valid?}
+    V -->|No| F[Deterministic fallback]
+    V -->|Yes| P[Planner]
+    F --> P
+    P --> D[Runtime policy check or no plan]
+```
+
+The provider returns `intent`, `suggested_action`, `arguments` and `confidence`. An explicit null action needs empty arguments. The [validator](app/runtime/augmentation_service.py) rejects malformed output, extra fields and unavailable tools. The fallback can still match a deterministic rule, such as a disk query.
+
+For optional local inference, start Ollama on localhost port 11434 with an installed model. [Request aliases](app/schemas/requests.py) include `qwen`, `mistral` and the default `llama3.1:8b`. [The transport](app/adapters/ollama.py) resolves installed names such as `qwen2.5-coder:7b`. Use `options.backend="local"` for local calls only. The default `auto` mode can send prompts to OpenAI if a local call fails and `OPENAI_API_KEY` is set. Remote requests can incur charges. The optional `NUCLEO_OPENAI_FALLBACK_MODEL` overrides the remote fallback model.
+
+## Human approval
+
+```mermaid
+stateDiagram-v2
+    [*] --> PROPOSED
+    PROPOSED --> REJECTED: Explicit rejection
+    PROPOSED --> APPROVED: Owner confirms stored action
+    APPROVED --> DENIED: Current policy denies
+    APPROVED --> ERROR: Contract or execution failure
+    APPROVED --> EXECUTED: Tool result validated and saved
+    EXECUTED --> EXECUTED: Sequential replay of saved result
+```
+
+`POST /agent/approve` accepts a trace ID and an explicit boolean. The runtime claims the stored action, rechecks permission, resolves the tool and revalidates the arguments. There is no model call during approval. A record without an owner from an older checkout must be proposed again. See [ADR 004](docs/decisions/004-approval.md) for what happens if writing the result fails.
+
+## Run the API
 
 ```bash
-pip install -r requirements.txt
+# From the activated environment. Generate a temporary reader key for this shell.
+export NUCLEO_READER_KEY="$(python -I -c 'import secrets; print(secrets.token_hex(32))')"
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
 ```
 
-### 2. Ejecutar el servidor
+In a second terminal run `curl -fsS http://127.0.0.1:8000/health` or open [the API reference](http://127.0.0.1:8000/docs). The health endpoint checks the API process. To try the protected routes, pass a configured key in the `Authorization` header using the Bearer scheme. Set `NUCLEO_ADMIN_KEY` only if you need that profile. Missing or blank keys disable their profile. The keys must differ. Restart the server after changing them.
+
+The Python process reads exported variables. Compose can load a private `.env` file based on [.env.example](.env.example). Never commit keys. Keep role keys separate from the desktop client's `NUCLEO_API_KEY`.
 
 ```bash
-uvicorn app.main:app --reload
+docker build -t nucleo-local .
+docker run --rm -p 127.0.0.1:8080:8000 nucleo-local
+# In another terminal
+curl -fsS http://127.0.0.1:8080/health
 ```
 
-### 3. Abrir Swagger
+The [image](Dockerfile) packages `app/` only. Its filesystem is temporary with this command. Localhost inside the container refers to that container. Health checks and offline tests require no model. Use the host process for local desktop integration.
 
-```text
-http://127.0.0.1:8000/docs
+## LOCALES integration
+
+```mermaid
+flowchart LR
+    UI[LOCALES desktop] -->|Normal chat| C[LOCALES API]
+    UI -->|Optional loopback HTTP| I[NUCLEO inventory routes]
+    I --> A[AgentRuntime and ApprovalStore]
+    UI -->|Select inventoried file| R[NUCLEO code review service]
+    R --> P[Source policy and file validation]
+    R -->|Analysis or replacement| O[Local Ollama]
+    R --> D[Server-generated diff]
+    D -->|Confirm or reject| UI
+    UI -->|Explicit decision| G[Recheck scope, policy and current file]
+    G -->|Valid approval| W[Backup and replace selected source]
 ```
 
-## Autenticación
+[LOCALES](https://github.com/Josegodev/locales-ai) is a separate application. With compatible sibling checkouts, `locales-run` opens chat, `--nucleo` enables inventory and analysis, and `--nucleo --editar` enables supervised changes for an admin. The managed launcher sets `NUCLEO_TASKS_ENABLED=1`, a private `NUCLEO_CODE_SESSION` and the edit switch `NUCLEO_EDIT_ENABLED`. The [inventory](app/services/inventory.py) uses a deterministic planner. The [code review service](app/services/code_review.py) handles editing separately from the four registered agent tools.
 
-El sistema utiliza API key por request mediante `Authorization: Bearer <token>`.
+Run `python -B -m examples.demo_locales` from LOCALES with both sibling environments installed. The demo uses real loopback HTTP, a temporary source tree, scripted decisions and a simulated Ollama transport. See the [inventory](docs/INVENTORY_V1.md) and [source review](docs/CODE_REVIEW_V1.md) guides in Spanish.
 
-Clave de desarrollo disponible en la configuración actual:
+## Testing and model evaluation
 
-- `<REDACTED_PROFILE_1>`
-
-## Ejemplo de uso
-
-### Request
-
-```json
-{
-  "input": "haz echo de hola",
-  "context": {},
-  "options": {
-    "backend": "openai",
-    "model_id": "gpt-4o-mini",
-    "agent_mode": "proposal_only",
-    "dry_run": true
-  }
-}
-```
-
-### curl
+[CI](.github/workflows/ci.yml) installs the pinned dependencies, imports the application, compiles Python modules, runs offline tests and the demo, and checks container health. The [lexical retrieval checks](runtime_lab/llm_lab/rag_nucleo_docs/smoke_test.py) rebuild a local Markdown index with `python -m runtime_lab.llm_lab.rag_nucleo_docs.smoke_test`. The [lab evaluator](runtime_lab/llm_lab/evals/README.md) is optional. Its default backend list includes an external provider. To explicitly select local inference with an installed model, run the following from the root.
 
 ```bash
-curl -X POST http://127.0.0.1:8000/agent/run \
-  -H "Authorization: Bearer <REDACTED_PROFILE_1>" \
-  -H "Content-Type: application/json" \
-  -d "{\"input\":\"haz echo de hola\",\"context\":{},\"options\":{\"backend\":\"openai\",\"model_id\":\"gpt-4o-mini\",\"agent_mode\":\"proposal_only\",\"dry_run\":true}}"
+python -m runtime_lab.llm_lab.evals.run_agent_proposal_evals --models qwen --backends local
 ```
 
-### Response actual
+The [runner](runtime_lab/llm_lab/evals/run_agent_proposal_evals.py) tracks parseable JSON, valid contracts, exact action and argument matches, fallback and latency. It averages the first four rates for its score. It excludes cases classified as provider-unavailable by message text. Inspect requested and actual models, availability and sample size before comparing runs. The candidate flag requires a scored case, at least 95% contract validity, at most 10% fallback and no critical failures. A high score cannot establish semantic correctness, tokens per second or human preference.
 
-```json
-{
-  "status": "success",
-  "result": {
-    "dry_run": true,
-    "executed": false,
-    "execution_allowed": false,
-    "tool": "echo",
-    "payload": {
-      "text": "hola"
-    },
-    "execution_state": "PROPOSED"
-  },
-  "trace_id": "trace-..."
-}
-```
+## Limits and next steps
 
-En `dry_run=true`, el runtime ejecuta Planner, PolicyEngine y ToolRegistry,
-pero no llama a `Tool.run(...)`. La respuesta indica la tool que se habría
-ejecutado y marca `executed=false`.
-
-## Flujo de ejecución
-
-Cliente HTTP
-↓
-FastAPI (`/agent/run`)
-↓
-AgentService
-↓
-AgentRuntime
-↓
-Planner → PolicyEngine → ToolRegistry → dry_run proposal
-↓
-Approval Gate (`/agent/approve`)
-↓
-PolicyEngine → ToolRegistry → Tool
-↓
-AgentResponse / ApprovalResponse
-
-Si el Planner devuelve `no_plan`, el Runtime no consulta PolicyEngine y no
-ejecuta ninguna tool. El Planner no autoriza y no ejecuta; solo propone.
-
-La trazabilidad de ejecución existe como mecanismo interno en memoria del
-runtime. No forma parte del contrato público de `/agent/run`, no se persiste y
-no se expone todavía mediante endpoint.
-
-## Referencias útiles
-
-- `docs/architecture.md`
-- `docs/vision/architecture_vision.md`
-- `docs/EVOLUTION_MAP.md`
-- `docs/audits/documentation_consistency_audit.md`
+- Use one worker and trusted storage. A lock coordinates one store instance. File replacement avoids partially written JSON during normal operation. It cannot guarantee exactly-once execution across crashes or processes.
+- The HTTP profiles identify roles. People sharing a profile share its identity. The demo changes the roles of a stable synthetic user at the runtime boundary. There is no live identity directory.
+- Generic approval records are stored in `runtime_lab/approvals/` relative to the working directory on first write. This data path does not load lab code. Treat prompts, results and traces as private. The generic HTTP retry cache and traces are process-local and unbounded.
+- The runtime, optional integrations and laboratory have different evidence levels. See the [engineering notes and roadmap](docs/README.md) and [Spanish background](docs_esp/README.md).

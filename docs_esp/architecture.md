@@ -119,6 +119,7 @@ de `ToolRegistry`. La salida LLM inválida cae al planner determinista.
 - Requiere un `ExecutionContext` autenticado
 - Permite `echo`
 - Permite `disk_info`
+- Permite `project_inventory` en la raíz fija y valida el contrato de entrada
 - Permite `system_info` solo para `admin`
 - Deniega cualquier otra tool de producción por nombre
 - Devuelve artefactos `PolicyDecision` estrictos usando `PolicyDecisionValue`
@@ -138,7 +139,7 @@ de `ToolRegistry`. La salida LLM inválida cae al planner determinista.
 autoridad estable de ejecución. El runtime productivo no llama directamente a
 esta capa de laboratorio; la augmentación controlada del Planner usa
 `app/adapters/model_router.py`, que reutiliza
-`runtime_lab/llm_lab/model_adapter.py` solo como adaptador de proveedor.
+`app/adapters/ollama.py` solo como adaptador de proveedor.
 
 Puede:
 
@@ -163,6 +164,7 @@ Actualmente registradas en tiempo de importación en el runtime de producción:
 - `echo`
 - `system_info`
 - `disk_info`
+- `project_inventory` (solo lectura)
 
 ### AgentResponse
 
@@ -238,9 +240,9 @@ Campos actuales:
 - `validated_fields`
 - `version`
 
-`PolicyDecision` es estricto: usa `strict=True` y `extra="forbid"`.
-Decisiones string como `"allow"` o `"deny"` no se aceptan como entrada válida
-del contrato.
+`PolicyDecision` usa `strict=True` y `extra="forbid"`. En Python se
+exigen miembros del enumerado. Al leer un registro JSON, Pydantic interpreta
+los valores serializados y comprueba los campos obligatorios de una autorización.
 
 ### Traza del runtime
 

@@ -117,7 +117,7 @@ Luego llamar:
 
 ```bash
 curl -sS -X POST http://127.0.0.1:8000/agent/run \
-  -H 'Authorization: Bearer <REDACTED_PROFILE_1>' \
+  -H "Authorization: Bearer ${NUCLEO_ADMIN_KEY}" \
   -H 'Content-Type: application/json' \
   -d '{"input":"system info","dry_run":true}'
 ```

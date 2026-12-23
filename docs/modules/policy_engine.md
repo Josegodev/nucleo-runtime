@@ -15,8 +15,10 @@ Validate whether a planned production tool execution is allowed before reaching 
 - denies unauthenticated requests
 - allows `echo`
 - allows `disk_info`
+- allows `project_inventory` (fixed project root)
 - allows `system_info` only when `admin` is present in roles
 - denies any other tool name
+- checks registration, the boolean dry-run flag and the tool's strict input schema
 
 It returns a `PolicyDecision` with:
 
@@ -27,7 +29,7 @@ It returns a `PolicyDecision` with:
 
 `PolicyDecision` is strict and rejects ambiguous input:
 
-- `decision` must be a `PolicyDecisionValue` enum, not a free string
+- `decision` requires a `PolicyDecisionValue` enum member in Python
 - `validated_fields` must contain `PolicyValidatedField` enum values
 - unknown fields are rejected with `extra="forbid"`
 
@@ -47,7 +49,6 @@ authority. The initial decision is persisted for audit context only.
 
 ## What It Does Not Currently Do
 
-- it does not validate payload shape against the selected tool contract
 - it does not make different decisions for `dry_run`; runtime enforces non-execution
 - it does not use `read_only` or `risk_level`
 - it does not govern lab artifact generation directly

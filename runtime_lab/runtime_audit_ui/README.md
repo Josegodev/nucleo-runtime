@@ -37,10 +37,10 @@ Set `API base URL` in the UI to:
 http://127.0.0.1:8001
 ```
 
-Use one of the local development keys from `app/core/config.py`, for example:
+Use a key configured in the API process environment. For example, enter the value of the following variable in this local UI.
 
 ```text
-<REDACTED_PROFILE_1>
+${NUCLEO_ADMIN_KEY}
 ```
 
 Traceability note:
