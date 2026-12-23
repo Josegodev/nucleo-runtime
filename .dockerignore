@@ -1,9 +1,12 @@
-.git
-__pycache__/
-*.pyc
-.venv/
-venv/
-outputs/
-runtime_lab/
-docs/
-docs_esp/
+# Build only the runtime. Never send local state, credentials or the lab.
+*
+!Dockerfile
+!requirements.txt
+!app/
+!app/**
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/*.sqlite*
+**/*.db
+**/*.log
