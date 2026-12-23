@@ -6,34 +6,39 @@ funciones auxiliares de contexto
 
 """
 
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
 class ApiKeyRecord:
-    key: str
+    key: str = field(repr=False)
     user_id: str
     username: str
     roles: list[str]
     key_name: str
 
 
-API_KEYS = {
-    "<REDACTED_PROFILE_1>": ApiKeyRecord(
-        key="<REDACTED_PROFILE_1>",
-        user_id="jose",
-        username="jose",
-        roles=["admin"],
-        key_name="local_jose_dev",
-    ),
-    "<REDACTED_PROFILE_2>": ApiKeyRecord(
-        key="<REDACTED_PROFILE_2>",
-        user_id="readonly",
-        username="readonly",
-        roles=["reader"],
-        key_name="local_readonly_dev",
-    ),
-}
+def load_api_keys() -> dict[str, ApiKeyRecord]:
+    """Enable only explicitly configured profiles. Never log the credentials."""
+    records = {}
+    for role in ("admin", "reader"):
+        key = os.getenv(f"NUCLEO_{role.upper()}_KEY", "").strip()
+        if not key:
+            continue
+        if key in records:
+            raise ValueError("NUCLEO admin and reader keys must differ")
+        records[key] = ApiKeyRecord(
+            key=key,
+            user_id=role,
+            username=role,
+            roles=[role],
+            key_name=f"local_{role}",
+        )
+    return records
+
+
+API_KEYS = load_api_keys()
 
 
 LOCAL_UI_CORS_ORIGINS = [

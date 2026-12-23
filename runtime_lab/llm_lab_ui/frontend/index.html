@@ -327,7 +327,7 @@
           <input id="llm-lab-base-url" value="http://127.0.0.1:8765" autocomplete="off" />
 
           <label for="nucleo-api-key">API key NUCLEO</label>
-          <input id="nucleo-api-key" value="<REDACTED_PROFILE_1>" autocomplete="off" />
+          <input id="nucleo-api-key" type="password" autocomplete="off">
 
           <div class="row">
             <div>
@@ -545,7 +545,6 @@
         const values = {
           nucleoBaseUrl: nodes.nucleoBaseUrl.value,
           llmLabBaseUrl: nodes.llmLabBaseUrl.value,
-          nucleoApiKey: nodes.nucleoApiKey.value,
           defaultModel: nodes.defaultModel.value,
           defaultProvider: nodes.defaultProvider.value,
         };
@@ -555,12 +554,13 @@
       }
 
       function restoreConfig() {
+        localStorage.removeItem(storagePrefix + "nucleoApiKey");
         const currentOrigin = window.location.origin.startsWith('http')
           ? window.location.origin
           : 'http://127.0.0.1:8765';
         nodes.llmLabBaseUrl.value = currentOrigin;
 
-        for (const key of ['nucleoBaseUrl', 'llmLabBaseUrl', 'nucleoApiKey', 'defaultModel', 'defaultProvider']) {
+        for (const key of ['nucleoBaseUrl', 'llmLabBaseUrl', 'defaultModel', 'defaultProvider']) {
           const stored = localStorage.getItem(`${storagePrefix}${key}`);
           if (stored && nodes[key]) nodes[key].value = stored;
         }

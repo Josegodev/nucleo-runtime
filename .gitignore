@@ -49,9 +49,51 @@ runtime_lab/document_loader/pdf/
 outputs/
 
 # Zips
-*.zipvenv/
+*.zip
 venv/
 
 .continue/
-*.sqlite
 tokensGenerated.jsonl
+
+# Deployment secrets, test caches and local run state
+.env
+.env.*
+!.env.example
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+runtime_lab/audit/*.json
+runtime_lab/audit/*.jsonl
+runtime_lab/llm_lab/logs/
+runtime_lab/proposals/*.json
+runtime_lab/generated_tools/*.json
+
+
+# Private state, SQLite sidecars and filesystem copies
+*.db-*
+*.db.*
+*.sqlite-*
+*.sqlite.*
+*.sqlite3-*
+*.sqlite3.*
+*.bak
+*.original
+*.pem
+*.key
+*.pdf
+*.env
+
+llm_context/
+docs/local_context/
+docs/identity_*.md
+docs*/operations/session_log*
+docs*/operations/dev_state_snapshot.md
+runtime_lab/llm_lab/reports/
+runtime_lab/llm_lab/*/contexto.txt
+runtime_lab/llm_lab/rag_nucleo_docs/.index/
+runtime_lab/staging_registry/*.json
+runtime_lab/audit/session_log.md
+runtime_lab/audit/*inventory*.txt
+archivo.txt
+test.txt
+estructura_runtime_lab.txt
